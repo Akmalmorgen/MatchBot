@@ -6,7 +6,7 @@ import config
 import db
 import matchmaking
 from handlers.user import RegFSM, send_reg_step
-from main import start_web_app
+from main import _send_nudge, start_web_app
 
 
 class FakePool:
@@ -37,6 +37,24 @@ class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
         update_user.assert_awaited_once_with(42, reg_step="lang")
         state.set_state.assert_awaited_once_with(RegFSM.lang)
         message.answer.assert_awaited_once()
+
+    async def test_failed_nudge_delivery_remains_eligible_for_retry(self):
+        bot = SimpleNamespace(send_message=AsyncMock(side_effect=RuntimeError("delivery failed")))
+
+        with patch("main.db.update_user", new_callable=AsyncMock) as update_user:
+            await _send_nudge(bot, 42, "ru")
+
+        bot.send_message.assert_awaited_once()
+        update_user.assert_not_awaited()
+
+    async def test_successful_nudge_delivery_marks_reminder_sent(self):
+        bot = SimpleNamespace(send_message=AsyncMock())
+
+        with patch("main.db.update_user", new_callable=AsyncMock) as update_user:
+            await _send_nudge(bot, 42, "ru")
+
+        bot.send_message.assert_awaited_once()
+        update_user.assert_awaited_once_with(42, reminder_sent=True)
 
     async def test_matchmaking_queries_current_user_columns(self):
         previous_pool = db.pool
