@@ -8,7 +8,7 @@ from aiogram.types import TelegramObject, Message, CallbackQuery
 
 import config
 import db
-from locales import t
+from locales import t, match_btn
 from keyboards import check_username_kb, human_check_kb
 
 _start_timestamps: deque = deque()
@@ -57,11 +57,13 @@ class UserSyncAndGuardMiddleware(BaseMiddleware):
         if isinstance(event, Message) and event.text and event.text.startswith("/start"):
             global _raid_alert_sent_at
             now_ts = time.monotonic()
-            _start_timestamps.append(now_ts)
-            while _start_timestamps and now_ts - _start_timestamps[0] > config.ANTI_RAID_WINDOW_SEC:
+            while _start_timestamps and now_ts - _start_timestamps[0][0] > config.ANTI_RAID_WINDOW_SEC:
                 _start_timestamps.popleft()
 
             existing = await db.get_user(user_id)
+            if not existing and not any(start_user_id == user_id for _, start_user_id in _start_timestamps):
+                _start_timestamps.append((now_ts, user_id))
+
             if not existing and len(_start_timestamps) > config.ANTI_RAID_THRESHOLD and user_id not in _human_verified_cache:
                 bot = data.get("bot")
                 if bot and config.ADMIN_ID and now_ts - _raid_alert_sent_at > 120:
@@ -77,9 +79,7 @@ class UserSyncAndGuardMiddleware(BaseMiddleware):
                 return
 
         # Allow human verification button press before DB insert
-        if isinstance(event, Message) and event.text and "Я человек" in event.text or (
-            isinstance(event, Message) and event.text in ("🟢 Men insonman", "🟢 Мен адаммын", "🟢 Men adam", "🟢 Mən insanam")
-        ):
+        if isinstance(event, Message) and match_btn(event.text or "", "btn_im_human"):
             _human_verified_cache.add(user_id)
 
         user = await db.sync_username_and_activity(user_id, username)
