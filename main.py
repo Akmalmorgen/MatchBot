@@ -33,7 +33,7 @@ async def setup_bot_menu(bot: Bot) -> None:
 async def start_web_app(bot: Bot) -> Optional[web.AppRunner]:
     app: Optional[web.Application] = None
 
-    for attr_name in ("create_app", "build_app", "make_app", "init_app", "get_app"):
+    for attr_name in ("create_web_app", "create_app", "build_app", "make_app", "init_app", "get_app"):
         factory = getattr(web_server, attr_name, None)
         if callable(factory):
             sig = inspect.signature(factory)
@@ -57,6 +57,7 @@ async def start_web_app(bot: Bot) -> Optional[web.AppRunner]:
             return web.Response(text="WebApp not found", status=404)
 
         app.router.add_get("/", health)
+        app.router.add_get("/health", health)
         app.router.add_get("/webapp", webapp_page)
 
     app["bot"] = bot

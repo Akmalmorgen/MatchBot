@@ -79,6 +79,7 @@ async def init_db() -> asyncpg.Pool:
             message_text TEXT,
             voice_file_id TEXT,
             video_note_file_id TEXT,
+            is_seen_by_target BOOLEAN NOT NULL DEFAULT FALSE,
             viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             UNIQUE(viewer_id, target_id)
         );
@@ -172,12 +173,17 @@ async def init_db() -> asyncpg.Pool:
             ADD COLUMN IF NOT EXISTS message_text TEXT,
             ADD COLUMN IF NOT EXISTS voice_file_id TEXT,
             ADD COLUMN IF NOT EXISTS video_note_file_id TEXT,
+            ADD COLUMN IF NOT EXISTS is_seen_by_target BOOLEAN NOT NULL DEFAULT FALSE,
             ADD COLUMN IF NOT EXISTS viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
         ALTER TABLE reports
+            ADD COLUMN IF NOT EXISTS reported_id BIGINT REFERENCES users(user_id) ON DELETE CASCADE,
             ADD COLUMN IF NOT EXISTS reason TEXT,
             ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending',
             ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+        ALTER TABLE translations_cache
+            ADD COLUMN IF NOT EXISTS source_hash TEXT;
 
         ALTER TABLE payments
             ADD COLUMN IF NOT EXISTS tariff TEXT,
@@ -186,6 +192,111 @@ async def init_db() -> asyncpg.Pool:
             ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'paid',
             ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             ADD COLUMN IF NOT EXISTS refund_deadline TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+        ALTER TABLE users ALTER COLUMN reg_step SET DEFAULT 'lang';
+        ALTER TABLE users ALTER COLUMN target_gender SET DEFAULT 'ALL';
+        UPDATE users SET reg_step = 'lang' WHERE reg_step = 'lang_rules';
+        UPDATE users SET gender = CASE LOWER(gender)
+            WHEN 'male' THEN 'M' WHEN 'female' THEN 'F' ELSE gender END
+        WHERE LOWER(gender) IN ('male', 'female');
+        UPDATE users SET target_gender = CASE LOWER(target_gender)
+            WHEN 'male' THEN 'M' WHEN 'female' THEN 'F' WHEN 'all' THEN 'ALL'
+            ELSE target_gender END
+        WHERE LOWER(target_gender) IN ('male', 'female', 'all');
+
+        DO $$
+        BEGIN
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'photo_file_id'
+            ) THEN
+                EXECUTE 'UPDATE users SET photo_id = COALESCE(photo_id, photo_file_id)';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'photo_unique_id'
+            ) THEN
+                EXECUTE 'UPDATE users SET media_unique_id = COALESCE(media_unique_id, photo_unique_id)';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'verify_video_file_id'
+            ) THEN
+                EXECUTE 'UPDATE users SET verify_video_id = COALESCE(verify_video_id, verify_video_file_id)';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'verify_status'
+            ) THEN
+                EXECUTE 'UPDATE users SET verify_pending = verify_pending OR verify_status = ''pending'', is_verified = is_verified OR verify_status = ''approved''';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'latitude'
+            ) THEN
+                EXECUTE 'UPDATE users SET geo_lat = COALESCE(geo_lat, latitude)';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'longitude'
+            ) THEN
+                EXECUTE 'UPDATE users SET geo_lon = COALESCE(geo_lon, longitude)';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'search_country'
+            ) THEN
+                EXECUTE 'UPDATE users SET vip_filter_country = COALESCE(vip_filter_country, NULLIF(search_country, ''auto''))';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'ref_count_valid'
+            ) THEN
+                EXECUTE 'UPDATE users SET referrals_count = GREATEST(referrals_count, ref_count_valid)';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'daily_views_used'
+            ) THEN
+                EXECUTE 'UPDATE users SET daily_views = GREATEST(daily_views, daily_views_used)';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'is_perm_banned'
+            ) THEN
+                EXECUTE 'UPDATE users SET is_banned = is_banned OR is_perm_banned';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'reports' AND column_name = 'target_id'
+            ) THEN
+                EXECUTE 'UPDATE reports SET reported_id = COALESCE(reported_id, target_id)';
+                EXECUTE 'ALTER TABLE reports ALTER COLUMN target_id DROP NOT NULL';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'translations_cache' AND column_name = 'source_text_hash'
+            ) THEN
+                EXECUTE 'UPDATE translations_cache SET source_hash = COALESCE(source_hash, source_text_hash)';
+                EXECUTE 'ALTER TABLE translations_cache ALTER COLUMN source_text_hash DROP NOT NULL';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'likes_views' AND column_name = 'media_type'
+            ) AND EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'likes_views' AND column_name = 'media_file_id'
+            ) THEN
+                EXECUTE 'UPDATE likes_views SET voice_file_id = COALESCE(voice_file_id, media_file_id) WHERE media_type = ''voice''';
+                EXECUTE 'UPDATE likes_views SET video_note_file_id = COALESCE(video_note_file_id, media_file_id) WHERE media_type = ''video_note''';
+            END IF;
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'payments' AND column_name = 'days_granted'
+            ) THEN
+                EXECUTE 'UPDATE payments SET days = GREATEST(days, days_granted)';
+            END IF;
+        END $$;
 
         CREATE UNIQUE INDEX IF NOT EXISTS idx_users_media_unique
             ON users(media_unique_id) WHERE media_unique_id IS NOT NULL;
@@ -199,6 +310,10 @@ async def init_db() -> asyncpg.Pool:
             ON likes_views(target_id, action, viewed_at DESC);
         CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_charge_id
             ON payments(telegram_payment_charge_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_reporter_reported
+            ON reports(reporter_id, reported_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_translation_source_target
+            ON translations_cache(source_hash, target_lang);
         """)
     return pool
 
@@ -328,6 +443,149 @@ async def grant_vip_days(user_id: int, days: int, lifetime: bool = False) -> Non
         WHERE user_id = $1
         """,
         user_id, str(days),
+    )
+
+
+async def apply_vip_payment(
+    user_id: int,
+    charge_id: str,
+    tariff: str,
+    amount: int,
+    days: int,
+    lifetime: bool = False,
+) -> Optional[asyncpg.Record]:
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            payment = await conn.fetchrow(
+                """
+                INSERT INTO payments (
+                    user_id, telegram_payment_charge_id, tariff, days, amount, status, refund_deadline
+                )
+                VALUES ($1, $2, $3, $4, $5, 'paid', NOW() + INTERVAL '7 days')
+                ON CONFLICT (telegram_payment_charge_id) DO NOTHING
+                RETURNING id
+                """,
+                user_id, charge_id, tariff, days, amount,
+            )
+            if payment:
+                if lifetime:
+                    await conn.execute(
+                        "UPDATE users SET is_lifetime_vip = TRUE WHERE user_id = $1",
+                        user_id,
+                    )
+                else:
+                    await conn.execute(
+                        """
+                        UPDATE users
+                        SET vip_until = GREATEST(COALESCE(vip_until, NOW()), NOW()) + ($2 || ' days')::interval
+                        WHERE user_id = $1
+                        """,
+                        user_id, str(days),
+                    )
+            else:
+                existing = await conn.fetchrow(
+                    "SELECT user_id FROM payments WHERE telegram_payment_charge_id = $1",
+                    charge_id,
+                )
+                if not existing or existing["user_id"] != user_id:
+                    raise ValueError("Payment charge ID is already associated with another user")
+            return await conn.fetchrow("SELECT * FROM users WHERE user_id = $1", user_id)
+
+
+async def get_user_payments(user_id: int) -> list[asyncpg.Record]:
+    return await pool.fetch(
+        """
+        SELECT id, tariff, days, amount, status, created_at, refund_deadline
+        FROM payments
+        WHERE user_id = $1
+        ORDER BY created_at DESC
+        """,
+        user_id,
+    )
+
+
+async def set_payment_status(payment_id: int, status: str) -> None:
+    if status not in {"paid", "pending_refund", "refund_requested", "refunded"}:
+        raise ValueError(f"Unsupported payment status: {status}")
+    await pool.execute("UPDATE payments SET status = $2 WHERE id = $1", payment_id, status)
+
+
+async def get_incoming_likes(user_id: int) -> list[asyncpg.Record]:
+    return await pool.fetch(
+        """
+        SELECT
+            u.user_id, u.username, u.lang, u.name, u.age, u.gender,
+            u.is_verified, u.is_lifetime_vip, u.vip_until, u.country_code,
+            u.city, u.last_active_at, u.bio, u.photo_id AS photo_file_id,
+            lv.action, lv.message_text,
+            CASE
+                WHEN lv.video_note_file_id IS NOT NULL THEN 'video_note'
+                WHEN lv.voice_file_id IS NOT NULL THEN 'voice'
+                ELSE NULL
+            END AS media_type,
+            COALESCE(lv.video_note_file_id, lv.voice_file_id) AS media_file_id
+        FROM likes_views lv
+        JOIN users u ON u.user_id = lv.viewer_id
+        WHERE lv.target_id = $1
+          AND lv.action IN ('like', 'superlike', 'matched')
+          AND lv.is_seen_by_target = FALSE
+        ORDER BY lv.viewed_at DESC
+        """,
+        user_id,
+    )
+
+
+async def mark_like_seen(viewer_id: int, target_id: int) -> None:
+    await pool.execute(
+        """
+        UPDATE likes_views
+        SET is_seen_by_target = TRUE
+        WHERE viewer_id = $1 AND target_id = $2
+        """,
+        viewer_id, target_id,
+    )
+
+
+async def record_interaction(viewer_id: int, target_id: int, action: str) -> bool:
+    if action not in {"like", "skip"}:
+        raise ValueError(f"Unsupported interaction action: {action}")
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            reverse = await conn.fetchrow(
+                "SELECT action FROM likes_views WHERE viewer_id = $1 AND target_id = $2",
+                target_id, viewer_id,
+            )
+            await conn.execute(
+                """
+                INSERT INTO likes_views (viewer_id, target_id, action)
+                VALUES ($1, $2, $3)
+                ON CONFLICT (viewer_id, target_id)
+                DO UPDATE SET action = EXCLUDED.action, viewed_at = NOW()
+                """,
+                viewer_id, target_id, action,
+            )
+            is_match = action == "like" and reverse and reverse["action"] in ("like", "superlike", "matched")
+            if is_match:
+                await conn.execute(
+                    """
+                    UPDATE likes_views SET action = 'matched'
+                    WHERE (viewer_id = $1 AND target_id = $2)
+                       OR (viewer_id = $2 AND target_id = $1)
+                    """,
+                    viewer_id, target_id,
+                )
+            return bool(is_match)
+
+
+async def add_report(reporter_id: int, reported_id: int, reason: str) -> None:
+    await pool.execute(
+        """
+        INSERT INTO reports (reporter_id, reported_id, reason)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (reporter_id, reported_id)
+        DO UPDATE SET reason = EXCLUDED.reason, status = 'pending', created_at = NOW()
+        """,
+        reporter_id, reported_id, reason,
     )
 
 

@@ -17,6 +17,7 @@ from aiogram.types import (
 
 import config
 import db
+import matchmaking
 import keyboards as kb
 from locales import (
     t,
@@ -299,6 +300,15 @@ async def send_reg_step(message: Message, state: FSMContext, user, is_start: boo
         await message.answer(t(lang, "ask_geo"), reply_markup=kb.geo_kb(lang))
     elif step == "username_check":
         await finalize_registration(message, state, user)
+    else:
+        logger.warning(
+            "Unknown registration step %r for user %s; restarting onboarding",
+            step,
+            user["user_id"],
+        )
+        await db.update_user(user["user_id"], reg_step="lang")
+        await state.set_state(RegFSM.lang)
+        await message.answer(t(lang, "choose_lang"), reply_markup=kb.lang_kb())
 
 
 async def finalize_registration(message: Message, state: FSMContext, user) -> None:
@@ -369,64 +379,7 @@ async def open_vip_menu(message: Message, state: FSMContext, user) -> None:
 
 
 async def fetch_next_candidate(viewer):
-    vid = viewer["user_id"]
-    v_age = viewer["age"] or 18
-    min_age, max_age = (12, 17) if v_age <= 17 else (18, 35)
-    v_gender = viewer["gender"] or "M"
-    t_gender = viewer["target_gender"] or "ALL"
-    is_vip = db.is_vip_record(viewer)
-
-    conditions = [
-        "u.user_id != $1",
-        "u.reg_step = 'completed'",
-        "u.is_active = TRUE",
-        "u.is_banned = FALSE",
-        "u.age BETWEEN $2 AND $3",
-        "(u.target_gender = 'ALL' OR u.target_gender = $4)",
-        "NOT EXISTS (SELECT 1 FROM likes_views lv WHERE lv.viewer_id = $1 AND lv.target_id = u.user_id)",
-    ]
-    params = [vid, min_age, max_age, v_gender]
-
-    if t_gender in ("M", "F"):
-        params.append(t_gender)
-        conditions.append(f"u.gender = ${len(params)}")
-
-    if is_vip and viewer["vip_filter_country"] and viewer["vip_filter_country"] != "ALL":
-        params.append(viewer["vip_filter_country"])
-        conditions.append(f"u.country_code = ${len(params)}")
-    elif not is_vip and viewer["country_code"]:
-        params.append(viewer["country_code"])
-        conditions.append(f"(u.country_code = ${len(params)} OR u.country_code IS NULL)")
-
-    city_val = viewer["city"] or ""
-    params.append(city_val)
-    city_idx = len(params)
-
-    geo_order_sql = ""
-    geo_lat = viewer.get("geo_lat")
-    geo_lon = viewer.get("geo_lon")
-    if geo_lat is not None and geo_lon is not None:
-        params.extend([geo_lat, geo_lon])
-        lat_idx, lon_idx = len(params) - 1, len(params)
-        geo_order_sql = f"""
-            CASE WHEN u.geo_lat IS NOT NULL AND u.geo_lon IS NOT NULL THEN 0 ELSE 1 END,
-            POWER(u.geo_lat - ${lat_idx}, 2)
-                + POWER((u.geo_lon - ${lon_idx}) * COS(RADIANS(${lat_idx})), 2),
-        """
-
-    where_sql = " AND ".join(conditions)
-    query = f"""
-        SELECT u.*
-        FROM users u
-        WHERE {where_sql}
-        ORDER BY
-            {geo_order_sql}
-            CASE WHEN LOWER(COALESCE(u.city, '')) = LOWER(${city_idx}) AND ${city_idx} != '' THEN 0 ELSE 1 END,
-            CASE WHEN u.is_lifetime_vip = TRUE OR u.vip_until > NOW() THEN 0 ELSE 1 END,
-            u.last_active_at DESC
-        LIMIT 1
-    """
-    return await db.pool.fetchrow(query, *params)
+    return await matchmaking.find_next_candidate(viewer)
 
 
 async def show_next_feed_card(message: Message, state: FSMContext, user=None) -> None:
@@ -899,7 +852,7 @@ async def vip_menu_actions(message: Message, state: FSMContext) -> None:
         me = await message.bot.get_me()
         ref_code = user["ref_code"] or str(user["user_id"])
         link = f"https://t.me/{me.username}?start={ref_code}"
-        count = user["ref_count"] or 0
+        count = user["referrals_count"] or 0
         return await message.answer(
             t(lang, "ref_info", link=link, count=count),
             reply_markup=kb.vip_menu_kb(lang),
@@ -953,21 +906,16 @@ async def on_successful_payment(message: Message, state: FSMContext) -> None:
     tariff_code = parts[1] if len(parts) > 1 else "month"
     days = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 30
 
-    if tariff_code == "forever":
-        await db.update_user(user["user_id"], is_lifetime_vip=True)
-    else:
-        await db.add_vip_days(user["user_id"], days)
-
-    await db.pool.execute(
-        """
-        INSERT INTO payments (user_id, tariff, amount, charge_id, status)
-        VALUES ($1, $2, $3, $4, 'paid')
-        """,
-        user["user_id"],
-        tariff_code,
-        sp.total_amount,
-        sp.telegram_payment_charge_id,
+    updated = await db.apply_vip_payment(
+        user_id=user["user_id"],
+        charge_id=sp.telegram_payment_charge_id,
+        tariff=tariff_code,
+        amount=sp.total_amount,
+        days=days,
+        lifetime=tariff_code == "forever",
     )
+    if not updated:
+        raise RuntimeError("The paying user no longer exists")
 
     await state.clear()
     await message.answer(
@@ -985,9 +933,8 @@ async def cb_request_refund(call: CallbackQuery) -> None:
         return
     lang = user["lang"] or "ru"
     await db.pool.execute(
-        "UPDATE payments SET status = 'refund_requested' WHERE id = $1 AND user_id = $2",
-        pid,
-        user["user_id"],
+        "UPDATE payments SET status = 'pending_refund' WHERE id = $1 AND user_id = $2",
+        pid, user["user_id"],
     )
     await call.message.answer(
         t(lang, "refund_requested"),

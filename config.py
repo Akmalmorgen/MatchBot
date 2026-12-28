@@ -29,6 +29,14 @@ REMINDER_HOURS: int = int(os.getenv("REMINDER_HOURS", "24") or 24)
 NUDGE_HOURS: int = int(os.getenv("NUDGE_HOURS", "24") or 24)
 NUDGE_INTERVAL_SEC: int = int(os.getenv("NUDGE_INTERVAL_SEC", "3600") or 3600)
 
+VIP_TARIFFS = {
+    "week": {"days": 7, "amount": 60, "lifetime": False},
+    "month": {"days": 30, "amount": 120, "lifetime": False},
+    "quarter": {"days": 90, "amount": 280, "lifetime": False},
+    "year": {"days": 365, "amount": 450, "lifetime": False},
+    "forever": {"days": 0, "amount": 1000, "lifetime": True},
+}
+
 
 def __getattr__(name: str):
     if name.startswith("__"):
