@@ -1,3 +1,4 @@
+import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -5,14 +6,21 @@ from unittest.mock import AsyncMock, patch
 import config
 import db
 import matchmaking
-from handlers.user import RegFSM, send_reg_step
-from main import _send_nudge, start_web_app
+from handlers.admin_mod import staff_back_or_cancel
+from handlers.user import (
+    RegFSM,
+    edit_profile_geo_label,
+    edit_profile_name,
+    send_reg_step,
+)
+from main import _send_nudge, nudge_loop, start_web_app
 
 
 class FakePool:
     def __init__(self):
         self.query = None
         self.params = None
+        self.rows = []
 
     async def fetchrow(self, query, *params):
         self.query = query
@@ -22,7 +30,7 @@ class FakePool:
     async def fetch(self, query, *params):
         self.query = query
         self.params = params
-        return []
+        return self.rows
 
 
 class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
@@ -63,14 +71,100 @@ class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
         bot.send_message.assert_awaited_once()
         update_user.assert_not_awaited()
 
-    async def test_successful_nudge_delivery_marks_reminder_sent(self):
+    async def test_successful_nudge_delivery_records_send_time(self):
         bot = SimpleNamespace(send_message=AsyncMock())
 
         with patch("main.db.update_user", new_callable=AsyncMock) as update_user:
             await _send_nudge(bot, 42, "ru")
 
         bot.send_message.assert_awaited_once()
-        update_user.assert_awaited_once_with(42, reminder_sent=True)
+        update_user.assert_awaited_once()
+        self.assertEqual(update_user.await_args.args, (42,))
+        self.assertIn("last_nudge_at", update_user.await_args.kwargs)
+
+    async def test_nudge_loop_sends_only_after_configured_inactivity_period(self):
+        fake_pool = FakePool()
+        fake_pool.rows = [{"user_id": 42, "lang": "ru"}]
+        bot = SimpleNamespace(send_message=AsyncMock())
+        sleep_calls = 0
+
+        async def stop_after_one_batch(_delay):
+            nonlocal sleep_calls
+            sleep_calls += 1
+            if sleep_calls == 3:
+                raise asyncio.CancelledError
+
+        with (
+            patch("main.db.pool", fake_pool),
+            patch("main.asyncio.sleep", side_effect=stop_after_one_batch),
+            patch("main.db.update_user", new_callable=AsyncMock) as update_user,
+        ):
+            with self.assertRaises(asyncio.CancelledError):
+                await nudge_loop(bot)
+
+        self.assertIn("last_active_at < NOW()", fake_pool.query)
+        self.assertIn("last_nudge_at IS NULL", fake_pool.query)
+        self.assertEqual(fake_pool.params, (config.NUDGE_HOURS,))
+        bot.send_message.assert_awaited_once()
+        update_user.assert_awaited_once()
+
+    async def test_menu_from_profile_returns_to_main_menu(self):
+        state = AsyncMock()
+        state.get_state.return_value = "EditProfileFSM:menu"
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=42),
+            text="🏠 Меню",
+            answer=AsyncMock(),
+        )
+        user = {"user_id": 42, "lang": "ru", "role": "user"}
+
+        with (
+            patch("handlers.admin_mod.db.get_user", new_callable=AsyncMock, return_value=user),
+            patch("handlers.admin_mod.kb.main_menu_kb", return_value="main-menu"),
+            patch("handlers.user.open_my_profile", new_callable=AsyncMock) as open_profile,
+        ):
+            await staff_back_or_cancel(message, state)
+
+        state.clear.assert_awaited_once()
+        message.answer.assert_awaited_once()
+        open_profile.assert_not_awaited()
+
+    async def test_profile_name_can_be_changed(self):
+        user = {"user_id": 42, "lang": "ru"}
+        state = AsyncMock()
+        message = SimpleNamespace(from_user=SimpleNamespace(id=42), text="New Name")
+
+        with (
+            patch("handlers.user.db.get_user", new_callable=AsyncMock, return_value=user),
+            patch("handlers.user.db.update_user", new_callable=AsyncMock) as update_user,
+            patch("handlers.user.open_my_profile", new_callable=AsyncMock),
+        ):
+            await edit_profile_name(message, state)
+
+        update_user.assert_awaited_once_with(42, name="New Name")
+
+    async def test_geo_label_is_saved_without_discarding_coordinates(self):
+        user = {"user_id": 42, "lang": "ru"}
+        state = AsyncMock()
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=42),
+            text="Узбекистан, Янгиюль",
+        )
+
+        with (
+            patch("handlers.user.db.get_user", new_callable=AsyncMock, return_value=user),
+            patch("handlers.user.db.update_user", new_callable=AsyncMock) as update_user,
+            patch("handlers.user.open_my_profile", new_callable=AsyncMock),
+        ):
+            await edit_profile_geo_label(message, state)
+
+        update_user.assert_awaited_once_with(
+            42,
+            country_code="UZ",
+            country="Узбекистан",
+            city="Янгиюль",
+            has_geo=True,
+        )
 
     async def test_matchmaking_queries_current_user_columns(self):
         previous_pool = db.pool
