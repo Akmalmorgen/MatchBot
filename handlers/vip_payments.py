@@ -96,7 +96,8 @@ async def process_successful_payment(message: Message) -> None:
     payload = sp.invoice_payload or ""
     if not payload.startswith("vip:"):
         return
-    tariff_key = payload.split(":", 1)[1]
+    parts = payload.split(":")
+    tariff_key = parts[1] if len(parts) > 1 else ""
     tariff = config.VIP_TARIFFS.get(tariff_key)
     if not tariff:
         return

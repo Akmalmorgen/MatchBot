@@ -373,13 +373,18 @@ def generate_ref_code(length: int = 5) -> str:
 def is_vip_record(user: Optional[asyncpg.Record]) -> bool:
     if not user:
         return False
-    if user["user_id"] == config.ADMIN_ID:
+    user_id = user.get("user_id") if hasattr(user, "get") else user["user_id"]
+    if user_id == config.ADMIN_ID:
         return True
-    if user["is_lifetime_vip"]:
+    is_lifetime = user.get("is_lifetime_vip") if hasattr(user, "get") else user["is_lifetime_vip"]
+    if is_lifetime:
         return True
-    vip_until = user["vip_until"]
-    if vip_until and vip_until > datetime.now(timezone.utc):
-        return True
+    vip_until = user.get("vip_until") if hasattr(user, "get") else user["vip_until"]
+    if vip_until:
+        if vip_until.tzinfo is None:
+            vip_until = vip_until.replace(tzinfo=timezone.utc)
+        if vip_until.astimezone(timezone.utc) > datetime.now(timezone.utc):
+            return True
     return False
 
 

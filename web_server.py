@@ -78,9 +78,7 @@ def create_web_app(bot: Bot) -> web.Application:
             c_txt = country_label(r.get("country_code") or "RU", v_lang)
             loc = f"{c_txt}, {city}" if city else c_txt
             msg_txt = await translate_text(r.get("message_text") or "", t_lang, v_lang) if r.get("message_text") else ""
-            is_vip = bool(r.get("is_lifetime_vip")) or (
-                r.get("vip_until") is not None and r["vip_until"].replace(tzinfo=timezone.utc) > datetime.now(timezone.utc)
-            )
+            is_vip = db.is_vip_record(r)
             items.append({
                 "user_id": r["user_id"],
                 "name": r.get("name") or "User",

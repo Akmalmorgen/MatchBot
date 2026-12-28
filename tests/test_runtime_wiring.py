@@ -6,11 +6,15 @@ from unittest.mock import AsyncMock, patch
 import config
 import db
 import matchmaking
+from handlers.vip_payments import process_successful_payment
 from handlers.admin_mod import staff_back_or_cancel
 from handlers.user import (
     RegFSM,
+    EditProfileFSM,
     edit_profile_geo_label,
     edit_profile_name,
+    edit_profile_gender,
+    edit_profile_target_gender,
     send_reg_step,
 )
 from main import _send_nudge, nudge_loop, start_web_app
@@ -49,6 +53,15 @@ class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(db.is_vip_record(moderator))
         finally:
             config.ADMIN_ID = previous_admin_id
+
+    def test_vip_status_accepts_naive_expiry_datetime(self):
+        from datetime import datetime, timedelta, timezone
+        vip = {
+            "user_id": 43,
+            "is_lifetime_vip": False,
+            "vip_until": (datetime.now(timezone.utc) + timedelta(days=1)).replace(tzinfo=None),
+        }
+        self.assertTrue(db.is_vip_record(vip))
 
     async def test_unknown_registration_step_restarts_onboarding(self):
         state = AsyncMock()
@@ -165,6 +178,77 @@ class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
             city="Янгиюль",
             has_geo=True,
         )
+
+    async def test_profile_gender_change_requests_verification_video(self):
+        user = {"user_id": 42, "lang": "ru"}
+        state = AsyncMock()
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=42),
+            text="👩 Девушка",
+            answer=AsyncMock(),
+        )
+
+        with (
+            patch("handlers.user.db.get_user", new_callable=AsyncMock, return_value=user),
+            patch("handlers.user.db.update_user", new_callable=AsyncMock) as update_user,
+        ):
+            await edit_profile_gender(message, state)
+
+        update_user.assert_awaited_once_with(
+            42,
+            gender="F",
+            is_verified=False,
+            verify_pending=True,
+            verify_video_id=None,
+        )
+        state.set_state.assert_awaited_once_with(EditProfileFSM.verify_video)
+        message.answer.assert_awaited_once()
+
+    async def test_profile_target_gender_change_is_saved(self):
+        user = {"user_id": 42, "lang": "ru"}
+        state = AsyncMock()
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=42),
+            text="👩 Девушек",
+        )
+
+        with (
+            patch("handlers.user.db.get_user", new_callable=AsyncMock, return_value=user),
+            patch("handlers.user.db.update_user", new_callable=AsyncMock) as update_user,
+            patch("handlers.user.open_my_profile", new_callable=AsyncMock),
+        ):
+            await edit_profile_target_gender(message, state)
+
+        update_user.assert_awaited_once_with(42, target_gender="F")
+
+    async def test_legacy_vip_payment_payload_grants_vip_and_notifies_user(self):
+        message = SimpleNamespace(
+            successful_payment=SimpleNamespace(
+                invoice_payload="vip:month:30",
+                telegram_payment_charge_id="charge-id",
+                total_amount=120,
+            ),
+            from_user=SimpleNamespace(id=42),
+            answer=AsyncMock(),
+        )
+        paid_user = {"user_id": 42, "lang": "ru"}
+
+        with patch(
+            "handlers.vip_payments.db.apply_vip_payment",
+            new_callable=AsyncMock,
+            return_value=paid_user,
+        ) as apply_vip_payment:
+            await process_successful_payment(message)
+
+        apply_vip_payment.assert_awaited_once_with(
+            user_id=42,
+            charge_id="charge-id",
+            tariff="month",
+            amount=120,
+            days=config.VIP_TARIFFS["month"]["days"],
+            lifetime=False,
+        )
+        message.answer.assert_awaited_once()
 
     async def test_matchmaking_queries_current_user_columns(self):
         previous_pool = db.pool

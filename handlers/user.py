@@ -11,8 +11,6 @@ from aiogram.types import (
     Message,
     CallbackQuery,
     ReplyKeyboardRemove,
-    LabeledPrice,
-    PreCheckoutQuery,
 )
 
 import config
@@ -32,14 +30,6 @@ logger = logging.getLogger(__name__)
 router = Router()
 
 DAILY_FREE_VIEWS = 30
-
-VIP_TARIFFS = {
-    "btn_vip_w": ("week", 7, 60, "VIP 1 неделя"),
-    "btn_vip_m": ("month", 30, 120, "VIP 1 месяц"),
-    "btn_vip_q": ("quarter", 90, 280, "VIP 3 месяца"),
-    "btn_vip_y": ("year", 365, 450, "VIP 1 год"),
-    "btn_vip_f": ("forever", 36500, 1000, "VIP Навсегда"),
-}
 
 COUNTRY_ALIASES = {
     "узбекистан": ("UZ", "Узбекистан"),
@@ -156,6 +146,9 @@ class FeedFSM(StatesGroup):
 class EditProfileFSM(StatesGroup):
     menu = State()
     name = State()
+    gender = State()
+    target_gender = State()
+    verify_video = State()
     photo = State()
     bio = State()
     geo = State()
@@ -257,12 +250,15 @@ def format_profile_caption(
 
 
 def format_vip_status_label(user, lang: str) -> str:
-    if user.get("is_lifetime_vip"):
+    if db.is_vip_record(user) and user.get("is_lifetime_vip"):
         return "💎 Навсегда" if lang == "ru" else "💎 Lifetime"
     vip_until = user.get("vip_until")
-    if vip_until and vip_until > datetime.now(timezone.utc):
-        date_str = vip_until.strftime("%d.%m.%Y")
-        return f"Активен до {date_str}" if lang == "ru" else f"Active: {date_str}"
+    if vip_until:
+        if vip_until.tzinfo is None:
+            vip_until = vip_until.replace(tzinfo=timezone.utc)
+        if vip_until.astimezone(timezone.utc) > datetime.now(timezone.utc):
+            date_str = vip_until.strftime("%d.%m.%Y")
+            return f"Активен до {date_str}" if lang == "ru" else f"Active: {date_str}"
     return "Не активен" if lang == "ru" else "Inactive"
 
 
@@ -896,17 +892,6 @@ async def vip_menu_actions(message: Message, state: FSMContext) -> None:
             reply_markup=kb.vip_menu_kb(lang),
         )
 
-    for btn_key, (tariff_code, days, stars, title) in VIP_TARIFFS.items():
-        if match_btn(txt, btn_key):
-            return await message.answer_invoice(
-                title=title,
-                description=f"VIP-доступ на {days} дн." if tariff_code != "forever" else "VIP-доступ навсегда",
-                payload=f"vip:{tariff_code}:{days}",
-                currency="XTR",
-                prices=[LabeledPrice(label=title, amount=stars)],
-                reply_markup=kb.stars_pay_inline(lang, stars),
-            )
-
     if match_btn(txt, "btn_vip_refunds"):
         rows = await db.pool.fetch(
             """
@@ -926,40 +911,6 @@ async def vip_menu_actions(message: Message, state: FSMContext) -> None:
         )
 
     await open_vip_menu(message, state, user)
-
-
-@router.pre_checkout_query()
-async def on_pre_checkout(query: PreCheckoutQuery) -> None:
-    await query.answer(ok=True)
-
-
-@router.message(F.successful_payment)
-async def on_successful_payment(message: Message, state: FSMContext) -> None:
-    user = await db.get_user(message.from_user.id)
-    if not user:
-        return
-    lang = user["lang"] or "ru"
-    sp = message.successful_payment
-    parts = (sp.invoice_payload or "").split(":")
-    tariff_code = parts[1] if len(parts) > 1 else "month"
-    days = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 30
-
-    updated = await db.apply_vip_payment(
-        user_id=user["user_id"],
-        charge_id=sp.telegram_payment_charge_id,
-        tariff=tariff_code,
-        amount=sp.total_amount,
-        days=days,
-        lifetime=tariff_code == "forever",
-    )
-    if not updated:
-        raise RuntimeError("The paying user no longer exists")
-
-    await state.clear()
-    await message.answer(
-        t(lang, "vip_granted"),
-        reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
-    )
 
 
 @router.callback_query(F.data.startswith("refund:"))
@@ -1035,6 +986,14 @@ async def edit_profile_menu_actions(message: Message, state: FSMContext) -> None
         await state.set_state(EditProfileFSM.geo)
         return await message.answer(t(lang, "ask_geo"), reply_markup=kb.edit_geo_kb(lang))
 
+    if match_btn(txt, "btn_edit_gender"):
+        await state.set_state(EditProfileFSM.gender)
+        return await message.answer(t(lang, "ask_gender"), reply_markup=kb.gender_kb(lang))
+
+    if match_btn(txt, "btn_edit_target_gender"):
+        await state.set_state(EditProfileFSM.target_gender)
+        return await message.answer(t(lang, "ask_target_gender"), reply_markup=kb.target_gender_kb(lang))
+
     if match_btn(txt, "btn_toggle_pause"):
         new_active = not bool(user["is_active"])
         await db.update_user(user["user_id"], is_active=new_active)
@@ -1047,6 +1006,69 @@ async def edit_profile_menu_actions(message: Message, state: FSMContext) -> None
         await state.set_state(EditProfileFSM.vip_country)
         return await message.answer(t(lang, "btn_vip_country"), reply_markup=kb.vip_country_kb(lang))
 
+    await open_my_profile(message, state)
+
+
+@router.message(EditProfileFSM.gender)
+async def edit_profile_gender(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    if not user:
+        return
+    lang = user["lang"] or "ru"
+    txt = message.text or ""
+    if match_btn(txt, "btn_male"):
+        gender = "M"
+    elif match_btn(txt, "btn_female"):
+        gender = "F"
+    else:
+        return await message.answer(t(lang, "ask_gender"), reply_markup=kb.gender_kb(lang))
+
+    await db.update_user(
+        user["user_id"],
+        gender=gender,
+        is_verified=False,
+        verify_pending=True,
+        verify_video_id=None,
+    )
+    await state.set_state(EditProfileFSM.verify_video)
+    await message.answer(t(lang, "ask_verify_video"), reply_markup=ReplyKeyboardRemove())
+
+
+@router.message(EditProfileFSM.verify_video)
+async def edit_profile_verify_video(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    if not user:
+        return
+    lang = user["lang"] or "ru"
+    if not message.video_note or message.forward_origin is not None:
+        return await message.answer(t(lang, "bad_verify_video"))
+
+    await db.update_user(
+        user["user_id"],
+        verify_video_id=message.video_note.file_id,
+        verify_pending=True,
+    )
+    await message.answer(t(lang, "verify_queued"))
+    await open_my_profile(message, state)
+
+
+@router.message(EditProfileFSM.target_gender)
+async def edit_profile_target_gender(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    if not user:
+        return
+    lang = user["lang"] or "ru"
+    txt = message.text or ""
+    if match_btn(txt, "btn_target_male"):
+        target_gender = "M"
+    elif match_btn(txt, "btn_target_female"):
+        target_gender = "F"
+    elif match_btn(txt, "btn_target_all"):
+        target_gender = "ALL"
+    else:
+        return await message.answer(t(lang, "ask_target_gender"), reply_markup=kb.target_gender_kb(lang))
+
+    await db.update_user(user["user_id"], target_gender=target_gender)
     await open_my_profile(message, state)
 
 
