@@ -132,7 +132,10 @@ def create_web_app(bot: Bot) -> web.Application:
                   AND target_id = $2
                   AND action IN ('like', 'superlike', 'matched')
                   AND is_seen_by_target = FALSE
-                  AND viewed_at <= NOW() - INTERVAL '3 hours'
+                  AND (
+                      action = 'superlike'
+                      OR viewed_at <= NOW() - INTERVAL '3 hours'
+                  )
             )
             """,
             other_id, me["user_id"],
