@@ -1,37 +1,100 @@
 import asyncio
+import inspect
 import logging
-
+import os
+from typing import Optional
 from aiohttp import web
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import BotCommand, MenuButtonCommands
 
 import config
 import db
-from locales import t
+import web_server
 from middlewares import UserSyncAndGuardMiddleware
+from locales import t
 from handlers import user, vip_payments, admin_mod
-from web_server import create_web_app
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
 
 
-async def retention_nudge_loop(bot: Bot) -> None:
+async def setup_bot_menu(bot: Bot) -> None:
+    await bot.set_my_commands([
+        BotCommand(command="start", description="🔄 Перезапустить / Главное меню"),
+    ])
+    await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+
+
+async def start_web_app(bot: Bot) -> Optional[web.AppRunner]:
+    app: Optional[web.Application] = None
+
+    for attr_name in ("create_app", "build_app", "make_app", "init_app", "get_app"):
+        factory = getattr(web_server, attr_name, None)
+        if callable(factory):
+            sig = inspect.signature(factory)
+            res = factory(bot) if len(sig.parameters) >= 1 else factory()
+            app = await res if inspect.isawaitable(res) else res
+            break
+
+    if app is None and isinstance(getattr(web_server, "app", None), web.Application):
+        app = web_server.app
+
+    if app is None:
+        app = web.Application()
+
+        async def health(_request: web.Request) -> web.Response:
+            return web.Response(text="OK")
+
+        async def webapp_page(_request: web.Request) -> web.StreamResponse:
+            index_path = os.path.join(os.path.dirname(__file__), "webapp", "index.html")
+            if os.path.exists(index_path):
+                return web.FileResponse(index_path)
+            return web.Response(text="WebApp not found", status=404)
+
+        app.router.add_get("/", health)
+        app.router.add_get("/webapp", webapp_page)
+
+    app["bot"] = bot
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, config.HOST, config.PORT)
+    await site.start()
+    logging.info("Web server started on %s:%s", config.HOST, config.PORT)
+    return runner
+
+
+async def nudge_loop(bot: Bot) -> None:
     while True:
+        await asyncio.sleep(3600)
         try:
-            await asyncio.sleep(3600 * 6)
-            users = await db.get_inactive_users_for_nudge()
-            for u in users:
+            if not db.pool:
+                continue
+            rows = await db.pool.fetch(
+                """
+                SELECT user_id, lang
+                FROM users
+                WHERE reg_step = 'completed'
+                  AND is_active = TRUE
+                  AND is_banned = FALSE
+                  AND reminder_sent = FALSE
+                  AND last_active_at < NOW() - INTERVAL '24 hours'
+                LIMIT 100
+                """
+            )
+            for r in rows:
                 try:
-                    await bot.send_message(u["user_id"], t(u.get("lang") or "ru", "nudge_msg"))
+                    await bot.send_message(r["user_id"], t(r["lang"], "nudge_msg"))
                 except Exception:
                     pass
-                await db.mark_reminder_sent(u["user_id"])
-        except asyncio.CancelledError:
-            break
+                await db.update_user(r["user_id"], reminder_sent=True)
+                await asyncio.sleep(0.05)
         except Exception as e:
-            logging.warning(f"Retention loop error: {e}")
+            logging.warning("Nudge loop error: %s", e)
 
 
 async def main() -> None:
@@ -43,29 +106,29 @@ async def main() -> None:
     )
     dp = Dispatcher(storage=MemoryStorage())
 
-    mw = UserSyncAndGuardMiddleware()
-    dp.message.middleware(mw)
-    dp.callback_query.middleware(mw)
+    guard = UserSyncAndGuardMiddleware()
+    dp.message.middleware(guard)
+    dp.callback_query.middleware(guard)
 
-    dp.include_router(admin_mod.router)
-    dp.include_router(vip_payments.router)
-    dp.include_router(user.router)
+    # Порядок важен: user.router последний, так как в нём общий обработчик онбординга
+    dp.include_routers(
+        admin_mod.router,
+        vip_payments.router,
+        user.router,
+    )
 
-    web_app = create_web_app(bot)
-    runner = web.AppRunner(web_app)
-    await runner.setup()
-    site = web.TCPSite(runner, "0.0.0.0", config.PORT)
-    await site.start()
-    logging.info(f"HTTP server listening on 0.0.0.0:{config.PORT}")
-
-    nudge_task = asyncio.create_task(retention_nudge_loop(bot))
+    await setup_bot_menu(bot)
+    web_runner = await start_web_app(bot)
+    nudge_task = asyncio.create_task(nudge_loop(bot))
 
     try:
-        await bot.delete_webhook(drop_pending_updates=True)
+        await bot.delete_webhook(drop_pending_updates=False)
+        logging.info("Bot polling started")
         await dp.start_polling(bot)
     finally:
         nudge_task.cancel()
-        await runner.cleanup()
+        if web_runner:
+            await web_runner.cleanup()
         await db.close_db()
         await bot.session.close()
 
