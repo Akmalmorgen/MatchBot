@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS users (
     daily_views_date DATE DEFAULT CURRENT_DATE,
     last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     reminder_sent BOOLEAN NOT NULL DEFAULT FALSE,
+    last_nudge_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

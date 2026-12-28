@@ -143,6 +143,7 @@ class RegFSM(StatesGroup):
     verify_video = State()
     bio = State()
     geo = State()
+    geo_label = State()
     username_check = State()
 
 
@@ -154,9 +155,11 @@ class FeedFSM(StatesGroup):
 
 class EditProfileFSM(StatesGroup):
     menu = State()
+    name = State()
     photo = State()
     bio = State()
     geo = State()
+    geo_label = State()
     vip_country = State()
     change_lang = State()
 
@@ -638,7 +641,11 @@ async def reg_geo(message: Message, state: FSMContext) -> None:
             geo_lon=location.longitude,
             has_geo=True,
         )
-        await message.answer(t(lang, "geo_saved"))
+        await state.set_state(RegFSM.geo_label)
+        return await message.answer(
+            t(lang, "geo_name_prompt"),
+            reply_markup=kb.geo_label_kb(lang),
+        )
     elif txt and not match_btn(txt, "btn_skip"):
         parsed = parse_country_city(txt)
         if not parsed:
@@ -657,6 +664,33 @@ async def reg_geo(message: Message, state: FSMContext) -> None:
         await message.answer(t(lang, "geo_updated", loc=loc_str))
     elif not match_btn(txt, "btn_skip"):
         return await message.answer(t(lang, "ask_geo"), reply_markup=kb.geo_kb(lang))
+
+    updated = await db.get_user(user["user_id"])
+    await finalize_registration(message, state, updated)
+
+
+@router.message(RegFSM.geo_label)
+async def reg_geo_label(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    if not user:
+        return
+    lang = user["lang"] or "ru"
+    txt = (message.text or "").strip()
+    if not match_btn(txt, "btn_skip"):
+        parsed = parse_country_city(txt)
+        if not parsed:
+            return await message.answer(
+                t(lang, "geo_bad_format"),
+                reply_markup=kb.geo_label_kb(lang),
+            )
+        cc, country, city = parsed
+        await db.update_user(
+            user["user_id"],
+            country_code=cc,
+            country=country,
+            city=city,
+            has_geo=True,
+        )
 
     updated = await db.get_user(user["user_id"])
     await finalize_registration(message, state, updated)
@@ -989,6 +1023,10 @@ async def edit_profile_menu_actions(message: Message, state: FSMContext) -> None
         await state.set_state(EditProfileFSM.photo)
         return await message.answer(t(lang, "ask_photo"), reply_markup=kb.cancel_kb(lang))
 
+    if match_btn(txt, "btn_edit_name"):
+        await state.set_state(EditProfileFSM.name)
+        return await message.answer(t(lang, "ask_name"), reply_markup=kb.cancel_kb(lang))
+
     if match_btn(txt, "btn_edit_bio"):
         await state.set_state(EditProfileFSM.bio)
         return await message.answer(t(lang, "ask_bio"), reply_markup=kb.cancel_kb(lang))
@@ -1009,6 +1047,21 @@ async def edit_profile_menu_actions(message: Message, state: FSMContext) -> None
         await state.set_state(EditProfileFSM.vip_country)
         return await message.answer(t(lang, "btn_vip_country"), reply_markup=kb.vip_country_kb(lang))
 
+    await open_my_profile(message, state)
+
+
+@router.message(EditProfileFSM.name)
+async def edit_profile_name(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    if not user:
+        return
+    lang = user["lang"] or "ru"
+    name = (message.text or "").strip()
+    if match_btn(name, "btn_cancel"):
+        return await open_my_profile(message, state)
+    if not 2 <= len(name) <= 30:
+        return await message.answer(t(lang, "ask_name"), reply_markup=kb.cancel_kb(lang))
+    await db.update_user(user["user_id"], name=name)
     await open_my_profile(message, state)
 
 
@@ -1064,8 +1117,11 @@ async def edit_profile_geo(message: Message, state: FSMContext) -> None:
             geo_lon=location.longitude,
             has_geo=True,
         )
-        await message.answer(t(lang, "geo_saved"))
-        return await open_my_profile(message, state)
+        await state.set_state(EditProfileFSM.geo_label)
+        return await message.answer(
+            t(lang, "geo_name_prompt"),
+            reply_markup=kb.geo_label_kb(lang, edit=True),
+        )
     if not txt:
         return await message.answer(t(lang, "ask_geo"), reply_markup=kb.edit_geo_kb(lang))
 
@@ -1085,6 +1141,33 @@ async def edit_profile_geo(message: Message, state: FSMContext) -> None:
     )
     loc_str = format_location_display(cc, country, city, lang)
     await message.answer(t(lang, "geo_updated", loc=loc_str))
+    await open_my_profile(message, state)
+
+
+@router.message(EditProfileFSM.geo_label)
+async def edit_profile_geo_label(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    if not user:
+        return
+    lang = user["lang"] or "ru"
+    txt = (message.text or "").strip()
+    if match_btn(txt, "btn_cancel") or match_btn(txt, "btn_skip"):
+        return await open_my_profile(message, state)
+
+    parsed = parse_country_city(txt)
+    if not parsed:
+        return await message.answer(
+            t(lang, "geo_bad_format"),
+            reply_markup=kb.geo_label_kb(lang, edit=True),
+        )
+    cc, country, city = parsed
+    await db.update_user(
+        user["user_id"],
+        country_code=cc,
+        country=country,
+        city=city,
+        has_geo=True,
+    )
     await open_my_profile(message, state)
 
 
@@ -1170,6 +1253,10 @@ async def handle_menu_and_profile_buttons(message: Message, state: FSMContext) -
     if match_btn(txt, "btn_edit_photo"):
         await state.set_state(EditProfileFSM.photo)
         return await message.answer(t(lang, "ask_photo"), reply_markup=kb.cancel_kb(lang))
+
+    if match_btn(txt, "btn_edit_name"):
+        await state.set_state(EditProfileFSM.name)
+        return await message.answer(t(lang, "ask_name"), reply_markup=kb.cancel_kb(lang))
 
     if match_btn(txt, "btn_edit_bio"):
         await state.set_state(EditProfileFSM.bio)

@@ -60,6 +60,7 @@ async def init_db() -> asyncpg.Pool:
             daily_views_date DATE DEFAULT CURRENT_DATE,
             last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             reminder_sent BOOLEAN NOT NULL DEFAULT FALSE,
+            last_nudge_at TIMESTAMPTZ,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
@@ -188,6 +189,7 @@ async def init_db() -> asyncpg.Pool:
             ADD COLUMN IF NOT EXISTS daily_views_date DATE DEFAULT CURRENT_DATE,
             ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             ADD COLUMN IF NOT EXISTS reminder_sent BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS last_nudge_at TIMESTAMPTZ,
             ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
         DO $$
@@ -413,8 +415,7 @@ async def sync_username_and_activity(user_id: int, username: Optional[str]) -> O
         """
         UPDATE users
         SET username = $2,
-            last_active_at = NOW(),
-            reminder_sent = FALSE
+            last_active_at = NOW()
         WHERE user_id = $1
         RETURNING *
         """,

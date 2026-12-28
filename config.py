@@ -26,7 +26,7 @@ ANTI_RAID_DURATION_SEC: int = int(os.getenv("ANTI_RAID_DURATION_SEC", "300") or 
 
 # Фоновые напоминания
 REMINDER_HOURS: int = int(os.getenv("REMINDER_HOURS", "24") or 24)
-NUDGE_HOURS: int = int(os.getenv("NUDGE_HOURS", "24") or 24)
+NUDGE_HOURS: int = int(os.getenv("NUDGE_HOURS", "48") or 48)
 NUDGE_INTERVAL_SEC: int = int(os.getenv("NUDGE_INTERVAL_SEC", "3600") or 3600)
 
 VIP_TARIFFS = {
