@@ -3,7 +3,7 @@ import random
 import re
 import string
 from datetime import datetime, timedelta, timezone
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any
 import asyncpg
 import config
 
@@ -56,11 +56,6 @@ async def init_db() -> asyncpg.Pool:
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
 
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_media_unique
-            ON users(media_unique_id) WHERE media_unique_id IS NOT NULL;
-        CREATE INDEX IF NOT EXISTS idx_users_active_search
-            ON users(is_active, is_banned, age, gender, lang, country_code);
-
         CREATE TABLE IF NOT EXISTS translations_cache (
             source_hash TEXT NOT NULL,
             target_lang TEXT NOT NULL,
@@ -73,21 +68,20 @@ async def init_db() -> asyncpg.Pool:
             id BIGSERIAL PRIMARY KEY,
             viewer_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
             target_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-            action TEXT NOT NULL, -- 'view', 'skip', 'like', 'superlike', 'matched', 'rejected'
+            action TEXT NOT NULL,
             message_text TEXT,
             voice_file_id TEXT,
             video_note_file_id TEXT,
             viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             UNIQUE(viewer_id, target_id)
         );
-        CREATE INDEX IF NOT EXISTS idx_lv_target_action ON likes_views(target_id, action, viewed_at DESC);
 
         CREATE TABLE IF NOT EXISTS reports (
             id BIGSERIAL PRIMARY KEY,
             reporter_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
             reported_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
             reason TEXT,
-            status TEXT NOT NULL DEFAULT 'pending', -- 'pending', 'resolved'
+            status TEXT NOT NULL DEFAULT 'pending',
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             UNIQUE(reporter_id, reported_id)
         );
@@ -99,10 +93,103 @@ async def init_db() -> asyncpg.Pool:
             tariff TEXT NOT NULL,
             days INT NOT NULL,
             amount INT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'paid', -- 'paid', 'pending_refund', 'refunded'
+            status TEXT NOT NULL DEFAULT 'paid',
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             refund_deadline TIMESTAMPTZ NOT NULL
         );
+
+        ALTER TABLE users
+            ADD COLUMN IF NOT EXISTS username TEXT,
+            ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user',
+            ADD COLUMN IF NOT EXISTS lang TEXT NOT NULL DEFAULT 'ru',
+            ADD COLUMN IF NOT EXISTS rules_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS reg_step TEXT NOT NULL DEFAULT 'lang',
+            ADD COLUMN IF NOT EXISTS name TEXT,
+            ADD COLUMN IF NOT EXISTS age INT,
+            ADD COLUMN IF NOT EXISTS gender TEXT,
+            ADD COLUMN IF NOT EXISTS target_gender TEXT DEFAULT 'ALL',
+            ADD COLUMN IF NOT EXISTS photo_id TEXT,
+            ADD COLUMN IF NOT EXISTS media_unique_id TEXT,
+            ADD COLUMN IF NOT EXISTS verify_video_id TEXT,
+            ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS verify_pending BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS bio TEXT DEFAULT '',
+            ADD COLUMN IF NOT EXISTS interests TEXT DEFAULT '',
+            ADD COLUMN IF NOT EXISTS country_code TEXT,
+            ADD COLUMN IF NOT EXISTS country TEXT,
+            ADD COLUMN IF NOT EXISTS city TEXT,
+            ADD COLUMN IF NOT EXISTS has_geo BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS banned_until TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS ban_reason TEXT,
+            ADD COLUMN IF NOT EXISTS reports_count INT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS ref_code TEXT,
+            ADD COLUMN IF NOT EXISTS referred_by BIGINT,
+            ADD COLUMN IF NOT EXISTS referrals_count INT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS vip_until TIMESTAMPTZ,
+            ADD COLUMN IF NOT EXISTS is_lifetime_vip BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS vip_filter_country TEXT,
+            ADD COLUMN IF NOT EXISTS vip_filter_city TEXT,
+            ADD COLUMN IF NOT EXISTS daily_views INT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS daily_views_date DATE DEFAULT CURRENT_DATE,
+            ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            ADD COLUMN IF NOT EXISTS reminder_sent BOOLEAN NOT NULL DEFAULT FALSE,
+            ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+        DO $$
+        DECLARE
+            r RECORD;
+        BEGIN
+            FOR r IN
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'users'
+                  AND is_nullable = 'NO'
+                  AND column_name NOT IN (
+                      'user_id', 'role', 'lang', 'rules_accepted', 'reg_step',
+                      'is_verified', 'verify_pending', 'has_geo', 'is_active',
+                      'is_banned', 'reports_count', 'referrals_count',
+                      'is_lifetime_vip', 'daily_views', 'last_active_at',
+                      'reminder_sent', 'created_at'
+                  )
+            LOOP
+                EXECUTE format('ALTER TABLE users ALTER COLUMN %I DROP NOT NULL', r.column_name);
+            END LOOP;
+        END $$;
+
+        ALTER TABLE likes_views
+            ADD COLUMN IF NOT EXISTS message_text TEXT,
+            ADD COLUMN IF NOT EXISTS voice_file_id TEXT,
+            ADD COLUMN IF NOT EXISTS video_note_file_id TEXT,
+            ADD COLUMN IF NOT EXISTS viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+        ALTER TABLE reports
+            ADD COLUMN IF NOT EXISTS reason TEXT,
+            ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending',
+            ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+        ALTER TABLE payments
+            ADD COLUMN IF NOT EXISTS tariff TEXT,
+            ADD COLUMN IF NOT EXISTS days INT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS amount INT NOT NULL DEFAULT 0,
+            ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'paid',
+            ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            ADD COLUMN IF NOT EXISTS refund_deadline TIMESTAMPTZ NOT NULL DEFAULT NOW();
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_media_unique
+            ON users(media_unique_id) WHERE media_unique_id IS NOT NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_ref_code
+            ON users(ref_code) WHERE ref_code IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_users_active_search
+            ON users(is_active, is_banned, age, gender, lang, country_code);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_lv_viewer_target
+            ON likes_views(viewer_id, target_id);
+        CREATE INDEX IF NOT EXISTS idx_lv_target_action
+            ON likes_views(target_id, action, viewed_at DESC);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_charge_id
+            ON payments(telegram_payment_charge_id);
         """)
     return pool
 
@@ -129,13 +216,10 @@ def is_vip_record(user: Optional[asyncpg.Record]) -> bool:
 
 
 is_user_vip = is_vip_record
+is_vip = is_vip_record
 
 
 def parse_ban_duration(raw: str) -> Optional[timedelta]:
-    """
-    Парсит '1 час', '12 часов', '1 день', '7 дней', 'навсегда'.
-    Возвращает None для вечного бана или timedelta для временного.
-    """
     text = raw.strip().lower()
     if any(w in text for w in ("навсегда", "вечн", "perm", "forever", "0")):
         return None
