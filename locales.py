@@ -33,6 +33,8 @@ COUNTRY_LABELS = {
 
 STRINGS: Dict[str, Dict[str, str]] = {
     "ru": {
+        "welcome_new": "✨ <b>Добро пожаловать!</b>\nРады видеть тебя здесь — давай знакомиться и находить своих людей.\n\n🌐 Выбери удобный язык:",
+        "welcome_back": "👋 С возвращением, <b>{name}</b>!\nВыбирай действие в меню:",
         "choose_lang": "🌐 Выберите язык:",
         "rules_text": "📜 <b>Правила сообщества:</b>\nЗапрещены: 18+/NSFW материалы, спам, мошенничество, чужие фото, ложный пол или возраст (строго 12–35 лет).\nНажмите кнопку ниже, чтобы принять правила.",
         "btn_accept_rules": "✅ Принимаю правила",
@@ -58,10 +60,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "verify_queued": "⏳ Видео отправлено на проверку! Пока мы проверяем, завершите анкету.",
         "ask_bio": "📝 Расскажите о себе и ваших интересах (до 400 символов, или нажмите «⏭ Пропустить»):",
         "bio_too_long": "⚠️ Максимум 400 символов (сейчас {count}). Сократите текст и отправьте снова:",
-        "ask_geo": "📍 Отправьте геолокацию по кнопке ниже для поиска людей рядом (или нажмите «⏭ Пропустить»):",
-        "btn_send_geo": "📍 Отправить геолокацию",
-        "geo_failed": "⚠️ Не удалось определить город по GPS. Напишите ваш город вручную (например: Янгиюль) или нажмите «⏭ Пропустить»:",
-        "geo_updated": "✅ Геолокация обновлена!",
+        "ask_geo": "📍 Напишите вашу <b>страну и город</b> через запятую\n(например: <code>Узбекистан, Янгиюль</code>):",
+        "geo_bad_format": "⚠️ Напишите страну и город через запятую (например: <code>Узбекистан, Янгиюль</code>):",
+        "geo_updated": "✅ Локация сохранена: <b>{loc}</b>",
         "username_missing": "⚠️ Для взаимных знакомств нужен открытый <b>@username</b> в Telegram.\nУстановите его в Настройках Telegram и нажмите кнопку ниже:",
         "btn_check_username": "🔄 Проверить username",
         "reg_done": "🎉 Анкета готова! Добро пожаловать в ленту знакомств.",
@@ -101,7 +102,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "profile_resumed": "▶️ Ваша анкета снова активна!",
         "btn_edit_photo": "📸 Фото",
         "btn_edit_bio": "📝 О себе / Интересы",
-        "btn_edit_geo": "📍 Геолокация",
+        "btn_edit_geo": "📍 Страна и город",
         "btn_toggle_pause": "⏸ Пауза / Активна",
         "btn_vip_country": "🌍 Страна поиска (VIP)",
         "vip_only": "👑 Эта функция доступна только с VIP-статусом!",
@@ -150,7 +151,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
             "└ Просмотр и редактирование вашего профиля:\n"
             "   📸 <b>Фото</b> — заменить основное фото\n"
             "   📝 <b>О себе / Интересы</b> — обновить описание (до 400 символов)\n"
-            "   📍 <b>Геолокация</b> — обновить город по GPS или вручную\n"
+            "   📍 <b>Страна и город</b> — указать страну и город вручную\n"
             "   ⏸ <b>Пауза / Активна</b> — скрыть или вернуть анкету в поиск\n"
             "   🌍 <b>Страна поиска</b> — выбрать страну выдачи (VIP)\n\n"
             "📖 <b>5. Помощь</b>\n"
@@ -167,6 +168,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "nudge_msg": "👋 Привет! Тебя давно не было — в ленте появились новые анкеты рядом. Загляни посмотреть!",
     },
     "uz": {
+        "welcome_new": "✨ <b>Xush kelibsiz!</b>\nSizni bu yerda ko‘rganimizdan xursandmiz — keling tanishamiz va yangi do‘stlar topamiz.\n\n🌐 Qulay tilni tanlang:",
+        "welcome_back": "👋 Qaytganingiz bilan, <b>{name}</b>!\nMenyudan kerakli bo‘limni tanlang:",
         "choose_lang": "🌐 Tilni tanlang:",
         "rules_text": "📜 <b>Hamjamiyat qoidalari:</b>\nTaqiqlanadi: 18+/NSFW, spam, firibgarlik, begona rasmlar, soxta jins yoki yosh (qat'iy 12–35 yosh).\nDavom etish uchun quyidagi tugmani bosing.",
         "btn_accept_rules": "✅ Qoidalarni qabul qilaman",
@@ -192,10 +195,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "verify_queued": "⏳ Video tekshiruvga yuborildi! Ungacha anketani yakunlang.",
         "ask_bio": "📝 O‘zingiz va qiziqishlaringiz haqida yozing (400 belgigacha, yoki «⏭ O‘tkazib yuborish»):",
         "bio_too_long": "⚠️ Maksimum 400 belgi (hozir {count}). Qisqartirib qayta yuboring:",
-        "ask_geo": "📍 Yaqin atrofdagi odamlarni topish uchun geolokatsiya tugmasini bosing (yoki «⏭ O‘tkazib yuborish»):",
-        "btn_send_geo": "📍 Geolokatsiya yuborish",
-        "geo_failed": "⚠️ Shaharni GPS orqali aniqlab bo‘lmadi. Shahringiz nomini yozing (masalan: Yangiyo‘l) yoki «⏭ O‘tkazib yuborish» bosing:",
-        "geo_updated": "✅ Geolokatsiya yangilandi!",
+        "ask_geo": "📍 <b>Mamlakat va shahringizni</b> vergul bilan yozing\n(masalan: <code>O‘zbekiston, Yangiyo‘l</code>):",
+        "geo_bad_format": "⚠️ Mamlakat va shaharni vergul bilan yozing (masalan: <code>O‘zbekiston, Yangiyo‘l</code>):",
+        "geo_updated": "✅ Manzil saqlandi: <b>{loc}</b>",
         "username_missing": "⚠️ O‘zaro tanishuv uchun Telegramda <b>@username</b> bo‘lishi shart.\nUni sozlamalarda yoqing va tugmani bosing:",
         "btn_check_username": "🔄 Username tekshirish",
         "reg_done": "🎉 Anketa tayyor! Tanishuv lentasiga xush kelibsiz.",
@@ -235,7 +237,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "profile_resumed": "▶️ Anketangiz yana faol!",
         "btn_edit_photo": "📸 Rasm",
         "btn_edit_bio": "📝 O‘zim / Qiziqishlar",
-        "btn_edit_geo": "📍 Geolokatsiya",
+        "btn_edit_geo": "📍 Mamlakat va shahar",
         "btn_toggle_pause": "⏸ Pauza / Faol",
         "btn_vip_country": "🌍 Qidiruv davlati (VIP)",
         "vip_only": "👑 Bu funksiya faqat VIP foydalanuvchilar uchun!",
@@ -283,7 +285,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
             "└ Profilingizni ko‘rish va tahrirlash:\n"
             "   📸 <b>Rasm</b> — asosiy rasmni almashtirish\n"
             "   📝 <b>O‘zim / Qiziqishlar</b> — matnni yangilash (400 belgigacha)\n"
-            "   📍 <b>Geolokatsiya</b> — shaharni GPS yoki qo‘lda yangilash\n"
+            "   📍 <b>Mamlakat va shahar</b> — mamlakat va shaharni qo‘lda kiritish\n"
             "   ⏸ <b>Pauza / Faol</b> — anketani vaqtincha yashirish yoki yoqish\n"
             "   🌍 <b>Qidiruv davlati</b> — mamlakat tanlash (VIP)\n\n"
             "📖 <b>5. Yordam</b>\n"
@@ -299,6 +301,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "nudge_msg": "👋 Salom! Lentada yaqiningizdagi yangi anketalar paydo bo‘ldi. Kirib ko‘ring!",
     },
     "kz": {
+        "welcome_new": "✨ <b>Қош келдіңіз!</b>\nСізді осында көргенімізге қуаныштымыз — танысып, жаңа достар табайық.\n\n🌐 Тілді таңдаңыз:",
+        "welcome_back": "👋 Қайта оралуыңызбен, <b>{name}</b>!\nМәзірден әрекетті таңдаңыз:",
         "choose_lang": "🌐 Тілді таңдаңыз:",
         "rules_text": "📜 <b>Қауымдастық ережелері:</b>\nТыйым салынады: 18+/NSFW, спам, алаяқтық, бөтен фото, жалған жыныс немесе жас (12–35 жас).\nЕрежені қабылдау үшін батырманы басыңыз.",
         "btn_accept_rules": "✅ Ережелерді қабылдаймын",
@@ -324,10 +328,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "verify_queued": "⏳ Видео тексеруге жіберілді! Анкетаны аяқтаңыз.",
         "ask_bio": "📝 Өзіңіз және қызығушылықтарыңыз туралы жазыңыз (400 таңбаға дейін, немесе «⏭ Өткізіп жіберу»):",
         "bio_too_long": "⚠️ Ең көбі 400 таңба (қазір {count}). Мәтінді қысқартып қайта жіберіңіз:",
-        "ask_geo": "📍 Жақын адамдарды табу үшін геолокация жіберіңіз (немесе «⏭ Өткізіп жіберу»):",
-        "btn_send_geo": "📍 Геолокация жіберу",
-        "geo_failed": "⚠️ Қаланы GPS арқылы анықтау мүмкін болмады. Қалаңызды жазыңыз немесе «⏭ Өткізіп жіберу» басыңыз:",
-        "geo_updated": "✅ Геолокация жаңартылды!",
+        "ask_geo": "📍 <b>Еліңіз бен қалаңызды</b> үтір арқылы жазыңыз\n(мысалы: <code>Қазақстан, Алматы</code>):",
+        "geo_bad_format": "⚠️ Ел мен қаланы үтір арқылы жазыңыз (мысалы: <code>Қазақстан, Алматы</code>):",
+        "geo_updated": "✅ Орналасқан жер сақталды: <b>{loc}</b>",
         "username_missing": "⚠️ Танысу үшін Telegram-да <b>@username</b> болуы керек.",
         "btn_check_username": "🔄 Username тексеру",
         "reg_done": "🎉 Анкета дайын! Танысу лентасына қош келдіңіз.",
@@ -367,7 +370,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "profile_resumed": "▶️ Анкета белсенді!",
         "btn_edit_photo": "📸 Фото",
         "btn_edit_bio": "📝 Өзім / Қызығушылықтар",
-        "btn_edit_geo": "📍 Геолокация",
+        "btn_edit_geo": "📍 Ел және қала",
         "btn_toggle_pause": "⏸ Үзіліс / Белсенді",
         "btn_vip_country": "🌍 Елді таңдау (VIP)",
         "vip_only": "👑 Тек VIP қолданушыларға!",
@@ -390,31 +393,20 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "btn_contact_admin": "👑 Админге жазу",
         "help_text": (
             "📖 <b>Бот бойынша толық нұсқаулық</b>\n\n"
-            "<b>🏠 Басты мәзір батырмалары:</b>\n\n"
-            "🔥 <b>1. Анкеталарды көру</b>\n"
-            "└ Танысу лентасын ашады:\n"
-            "   ❤️ — лайк басу\n"
-            "   💌 — хабарламамен супер-лайк (VIP: дауыс/видео)\n"
-            "   👎 — өткізіп жіберу\n"
-            "   ↩️ — алдыңғы анкетаға оралу (VIP)\n"
-            "   ⚠️ — шағым жіберу\n"
-            "   🏠 — басты мәзірге шығу\n\n"
-            "👑 <b>2. VIP статус</b>\n"
-            "└ Шексіз көру, 6 ел, Mini App, 10 дос = 7 күн VIP, 48 сағ ішінде Stars қайтару.\n\n"
-            "❤️ <b>3. Маған кім лайк басты</b>\n"
-            "└ Сізге лайк басқандарды Mini App-та көрсетеді (VIP).\n\n"
-            "👤 <b>4. Менің анкетам</b>\n"
-            "└ Фото, өзім туралы (400 таңба), геолокация, үзіліс және VIP ел сүзгісі.\n\n"
-            "📖 <b>5. Көмек</b>\n"
-            "└ Барлық батырмалар мен ережелер.\n\n"
-            "🌐 <b>Язык / Til</b>\n"
-            "└ Тілді ауыстыру (RU, UZ, KZ, KG, TM, AZ)."
+            "🔥 <b>1. Анкеталарды көру</b> — ❤️ лайк, 💌 супер-лайк, 👎 өткізіп жіберу, ↩️ артқа (VIP), ⚠️ шағым.\n"
+            "👑 <b>2. VIP статус</b> — шексіз көру, 6 ел, Mini App, 10 дос = 7 күн VIP.\n"
+            "❤️ <b>3. Маған кім лайк басты</b> — Mini App тізімі (VIP).\n"
+            "👤 <b>4. Менің анкетам</b> — фото, өзім туралы (400 таңба), ел және қала, үзіліс.\n"
+            "📖 <b>5. Көмек</b> — барлық батырмалар мен ережелер.\n"
+            "🌐 <b>Язык / Til</b> — тілді ауыстыру."
         ),
         "banned_msg": "🚫 Аккаунт бұғатталған.\nМерзімі: <b>{until}</b>\nСебебі: {reason}",
         "perm_banned": "мәңгі",
         "nudge_msg": "👋 Сәлем! Лентада жаңа анкеталар пайда болды!",
     },
     "kg": {
+        "welcome_new": "✨ <b>Кош келиңиз!</b>\nСизди бул жерде көргөнүбүзгө кубанычтабыз — келиңиз таанышып, жаңы досторду табабыз.\n\n🌐 Тилди тандаңыз:",
+        "welcome_back": "👋 Кайра келишиңиз менен, <b>{name}</b>!\nМенюдан аракетти тандаңыз:",
         "choose_lang": "🌐 Тилди тандаңыз:",
         "rules_text": "📜 <b>Коомчулук эрежелери:</b>\nТыюу салынат: 18+/NSFW, спам, алдамчылык, бөтөн сүрөт, жалган жыныс же жаш (12–35 жаш).",
         "btn_accept_rules": "✅ Эрежелерди кабыл алам",
@@ -440,10 +432,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "verify_queued": "⏳ Видео текшерүүгө жөнөтүлдү! Анкетаны бүтүрүңүз.",
         "ask_bio": "📝 Өзүңүз жана кызыгууларыңыз жөнүндө жазыңыз (400 белгиге чейин, же «⏭ Өткөрүп жиберүү»):",
         "bio_too_long": "⚠️ Эң көп 400 белги (азыр {count}). Кыскартып кайра жөнөтүңүз:",
-        "ask_geo": "📍 Геолокация жөнөтүңүз (же «⏭ Өткөрүп жиберүү»):",
-        "btn_send_geo": "📍 Геолокация жөнөтүү",
-        "geo_failed": "⚠️ Шаарды аныктоо мүмкүн болбоду. Шаарыңызды жазыңыз же «⏭ Өткөрүп жиберүү» басыңыз:",
-        "geo_updated": "✅ Геолокация жаңыртылды!",
+        "ask_geo": "📍 <b>Өлкөңүздү жана шаарыңызды</b> үтүр аркылуу жазыңыз\n(мисалы: <code>Кыргызстан, Бишкек</code>):",
+        "geo_bad_format": "⚠️ Өлкө менен шаарды үтүр аркылуу жазыңыз (мисалы: <code>Кыргызстан, Бишкек</code>):",
+        "geo_updated": "✅ Дарек сакталды: <b>{loc}</b>",
         "username_missing": "⚠️ Таанышуу үчүн Telegram'да <b>@username</b> керек.",
         "btn_check_username": "🔄 Username текшерүү",
         "reg_done": "🎉 Анкета даяр!",
@@ -483,7 +474,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "profile_resumed": "▶️ Анкета активдүү!",
         "btn_edit_photo": "📸 Сүрөт",
         "btn_edit_bio": "📝 Өзүм / Кызыгуулар",
-        "btn_edit_geo": "📍 Геолокация",
+        "btn_edit_geo": "📍 Өлкө жана шаар",
         "btn_toggle_pause": "⏸ Тыныгуу / Активдүү",
         "btn_vip_country": "🌍 Өлкө тандоо (VIP)",
         "vip_only": "👑 VIP колдонуучулар үчүн гана!",
@@ -509,7 +500,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
             "🔥 <b>1. Анкеталарды көрүү</b> — ❤️ лайк, 💌 супер-лайк, 👎 өткөрүү, ↩️ артка (VIP), ⚠️ даттануу.\n"
             "👑 <b>2. VIP статус</b> — чексиз көрүү, 6 өлкө, Mini App, 10 дос = 7 күн VIP.\n"
             "❤️ <b>3. Ким мага лайк басты</b> — Mini App тизмеси (VIP).\n"
-            "👤 <b>4. Менин анкетам</b> — сүрөт, өзүм жөнүндө (400 белги), гео, тыныгуу.\n"
+            "👤 <b>4. Менин анкетам</b> — сүрөт, өзүм жөнүндө (400 белги), өлкө жана шаар, тыныгуу.\n"
             "📖 <b>5. Жардам</b> — бардык баскычтар боюнча нускама.\n"
             "🌐 <b>Язык / Til</b> — тилди өзгөртүү."
         ),
@@ -518,6 +509,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "nudge_msg": "👋 Салам! Лентада жаңы анкеталар пайда болду!",
     },
     "tm": {
+        "welcome_new": "✨ <b>Hoş geldiňiz!</b>\nSizi şu ýerde görenimize şat — geliň tanyşalyň we täze dostlar tapalyň.\n\n🌐 Dil saýlaň:",
+        "welcome_back": "👋 Gaýdyp geleniňiz bilen, <b>{name}</b>!\nMenýudan saýlaň:",
         "choose_lang": "🌐 Dil saýlaň:",
         "rules_text": "📜 <b>Düzgünler:</b>\nGadagan: 18+/NSFW, spam, aldawçylyk, ýalan surat, ýalan jyns ýa-da ýaş (12–35 ýaş).",
         "btn_accept_rules": "✅ Düzgünleri kabul edýärin",
@@ -543,10 +536,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "verify_queued": "⏳ Wideo barlaga iberildi! Anketany tamamlaň.",
         "ask_bio": "📝 Özüňiz we gyzyklanmalaryňyz hakda ýazyň (400 harpa çenli, ýa-da «⏭ Geçir»):",
         "bio_too_long": "⚠️ Iň köp 400 harp (häzir {count}). Gysgaldyp täzeden iberiň:",
-        "ask_geo": "📍 Geolokasiýa iberiň (ýa-da «⏭ Geçir»):",
-        "btn_send_geo": "📍 Geolokasiýa iber",
-        "geo_failed": "⚠️ Şäheri awtomatiki tapyp bolmady. Şäheriňizi ýazyň ýa-da «⏭ Geçir» basyň:",
-        "geo_updated": "✅ Geolokasiýa täzelendi!",
+        "ask_geo": "📍 <b>Ýurduňyzy we şäheriňizi</b> otur bilen ýazyň\n(mysal: <code>Türkmenistan, Aşgabat</code>):",
+        "geo_bad_format": "⚠️ Ýurt we şäheri otur bilen ýazyň (mysal: <code>Türkmenistan, Aşgabat</code>):",
+        "geo_updated": "✅ Ýerleşýän ýeriňiz ýatda saklandy: <b>{loc}</b>",
         "username_missing": "⚠️ Tanyşmak üçin Telegram-da <b>@username</b> gerek.",
         "btn_check_username": "🔄 Username barla",
         "reg_done": "🎉 Anketa taýýar!",
@@ -586,7 +578,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "profile_resumed": "▶️ Anketa işjeň!",
         "btn_edit_photo": "📸 Surat",
         "btn_edit_bio": "📝 Özüm / Gyzyklanmalar",
-        "btn_edit_geo": "📍 Geolokasiýa",
+        "btn_edit_geo": "📍 Ýurt we şäher",
         "btn_toggle_pause": "⏸ Arakesme / Işjeň",
         "btn_vip_country": "🌍 Ýurt saýla (VIP)",
         "vip_only": "👑 Diňe VIP üçin!",
@@ -612,7 +604,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
             "🔥 <b>1. Anketalary gör</b> — ❤️ laýk, 💌 super-laýk, 👎 geçir, ↩️ yza (VIP), ⚠️ şikaýat.\n"
             "👑 <b>2. VIP status</b> — çäksiz görüş, 6 ýurt, Mini App, 10 dost = 7 gün VIP.\n"
             "❤️ <b>3. Kim maňa laýk basdy</b> — Mini App sanawy (VIP).\n"
-            "👤 <b>4. Meniň anketam</b> — surat, özüm hakda (400 harp), geo, arakesme.\n"
+            "👤 <b>4. Meniň anketam</b> — surat, özüm hakda (400 harp), ýurt we şäher, arakesme.\n"
             "📖 <b>5. Kömek</b> — ähli düwmeler boýunça düşündiriş.\n"
             "🌐 <b>Язык / Til</b> — dil saýlamak."
         ),
@@ -621,6 +613,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "nudge_msg": "👋 Salam! Täze anketalar peýda boldy!",
     },
     "az": {
+        "welcome_new": "✨ <b>Xoş gəldiniz!</b>\nSizi burada görməyimizə şadıq — gəlin tanış olaq və yeni dostlar tapaq.\n\n🌐 Dil seçin:",
+        "welcome_back": "👋 Yenidən xoş gəldin, <b>{name}</b>!\nMenyudan seçim et:",
         "choose_lang": "🌐 Dil seçin:",
         "rules_text": "📜 <b>İcma qaydaları:</b>\nQadağandır: 18+/NSFW, spam, dələduzluq, yad şəkil, saxta cins və ya yaş (12–35 yaş).",
         "btn_accept_rules": "✅ Qaydaları qəbul edirəm",
@@ -646,10 +640,9 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "verify_queued": "⏳ Video yoxlanışa göndərildi! Anketi tamamlayın.",
         "ask_bio": "📝 Özünüz və maraqlarınız haqqında yazın (400 simvola qədər, və ya «⏭ Keç»):",
         "bio_too_long": "⚠️ Maksimum 400 simvol (hazırda {count}). Mətni qısaldıb yenidən göndərin:",
-        "ask_geo": "📍 Geolokasiya göndərin (və ya «⏭ Keç»):",
-        "btn_send_geo": "📍 Geolokasiya göndər",
-        "geo_failed": "⚠️ Şəhəri avtomatik müəyyən etmək mümkün olmadı. Şəhərinizi yazın və ya «⏭ Keç» basın:",
-        "geo_updated": "✅ Geolokasiya yeniləndi!",
+        "ask_geo": "📍 <b>Ölkənizi və şəhərinizi</b> vergüllə yazın\n(məsələn: <code>Azərbaycan, Bakı</code>):",
+        "geo_bad_format": "⚠️ Ölkə və şəhəri vergüllə yazın (məsələn: <code>Azərbaycan, Bakı</code>):",
+        "geo_updated": "✅ Məkan yadda saxlanıldı: <b>{loc}</b>",
         "username_missing": "⚠️ Tanışlıq üçün Telegram-da <b>@username</b> olmalıdır.",
         "btn_check_username": "🔄 Username yoxla",
         "reg_done": "🎉 Anket hazırdır!",
@@ -689,7 +682,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "profile_resumed": "▶️ Anket aktivdir!",
         "btn_edit_photo": "📸 Şəkil",
         "btn_edit_bio": "📝 Haqqımda / Maraqlar",
-        "btn_edit_geo": "📍 Geolokasiya",
+        "btn_edit_geo": "📍 Ölkə və şəhər",
         "btn_toggle_pause": "⏸ Fasilə / Aktiv",
         "btn_vip_country": "🌍 Ölkə seçimi (VIP)",
         "vip_only": "👑 Yalnız VIP üçün!",
@@ -715,7 +708,7 @@ STRINGS: Dict[str, Dict[str, str]] = {
             "🔥 <b>1. Anketlərə bax</b> — ❤️ layk, 💌 super-layk, 👎 keç, ↩️ geri (VIP), ⚠️ şikayət.\n"
             "👑 <b>2. VIP status</b> — limitsiz baxış, 6 ölkə, Mini App, 10 dost = 7 gün VIP.\n"
             "❤️ <b>3. Mənə kim layk atdı</b> — Mini App siyahısı (VIP).\n"
-            "👤 <b>4. Mənim anketim</b> — şəkil, haqqımda (400 simvol), geo, fasilə.\n"
+            "👤 <b>4. Mənim anketim</b> — şəkil, haqqımda (400 simvol), ölkə və şəhər, fasilə.\n"
             "📖 <b>5. Kömək</b> — bütün düymələr üzrə izah.\n"
             "🌐 <b>Язык / Til</b> — dil seçimi."
         ),
