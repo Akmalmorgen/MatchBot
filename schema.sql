@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS likes_views (
     message_text TEXT,
     voice_file_id TEXT,
     video_note_file_id TEXT,
+    audio_file_id TEXT,
     is_seen_by_target BOOLEAN NOT NULL DEFAULT FALSE,
     viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE(viewer_id, target_id)

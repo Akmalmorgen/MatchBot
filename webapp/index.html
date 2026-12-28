@@ -30,6 +30,7 @@
     .bio { font-size: 14px; line-height: 1.45; margin-top: 10px; white-space: pre-wrap; }
     .msg-box { margin-top: 10px; padding: 10px; border-radius: 12px; background: rgba(255,77,141,.12); border: 1px solid rgba(255,77,141,.3); font-size: 14px; }
     .media-btn { margin-top: 8px; padding: 10px 14px; border: none; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; width: 100%; }
+    audio.player { width: 100%; margin-top: 10px; }
     video.note { width: 180px; height: 180px; border-radius: 50%; object-fit: cover; display: block; margin: 10px auto 0; border: 3px solid #7b5cff; }
     .actions { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 14px; }
     button.act { border: none; border-radius: 12px; padding: 12px; font-size: 14px; font-weight: 700; color: #fff; cursor: pointer; }
@@ -62,6 +63,38 @@
 
     const initData = tg.initData || "";
     let lang = "ru";
+    const mediaUrlCache = new Map();
+
+    async function loadMedia(fileId) {
+      if (mediaUrlCache.has(fileId)) return mediaUrlCache.get(fileId);
+      const res = await fetch(`/api/media/${encodeURIComponent(fileId)}`, {
+        headers: { "X-Telegram-Init-Data": initData }
+      });
+      if (!res.ok) throw new Error("Media unavailable");
+      const url = URL.createObjectURL(await res.blob());
+      mediaUrlCache.set(fileId, url);
+      return url;
+    }
+
+    function loadMediaOnView(element, fileId) {
+      if (!("IntersectionObserver" in window)) {
+        loadMedia(fileId).then(url => { element.src = url; }).catch(() => element.remove());
+        return;
+      }
+      const observer = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        observer.disconnect();
+        loadMedia(fileId).then(url => { element.src = url; }).catch(() => element.remove());
+      }, { rootMargin: "100px" });
+      observer.observe(element);
+    }
+
+    function showEmpty(list, text) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = text;
+      list.replaceChildren(empty);
+    }
 
     async function playOggWithFallback(url, btn) {
       btn.disabled = true;
@@ -115,7 +148,7 @@
         const remaining = document.querySelectorAll(".card").length;
         document.getElementById("counter").textContent = remaining;
         if (remaining === 0) {
-          document.getElementById("list").innerHTML = `<div class="empty">${I18N[lang].empty}</div>`;
+          showEmpty(document.getElementById("list"), I18N[lang].empty);
         }
       }
     }
@@ -125,7 +158,7 @@
       const res = await fetch("/api/likes", { headers: { "X-Telegram-Init-Data": initData } });
       const data = await res.json();
       if (!data.ok) {
-        list.innerHTML = `<div class="empty">${data.error || "Access denied"}</div>`;
+        showEmpty(list, data.error || "Access denied");
         return;
       }
       lang = I18N[data.lang] ? data.lang : "ru";
@@ -133,43 +166,94 @@
       document.getElementById("counter").textContent = data.items.length;
 
       if (data.items.length === 0) {
-        list.innerHTML = `<div class="empty">${I18N[lang].empty}</div>`;
+        showEmpty(list, I18N[lang].empty);
         return;
       }
 
-      list.innerHTML = "";
+      list.replaceChildren();
       for (const item of data.items) {
         const card = document.createElement("div");
         card.className = "card";
-        const badge = item.is_vip ? (item.gender === "female" ? "👑 " : "💎 ") : "";
+        const badge = item.is_vip ? (item.gender === "F" ? "👑 " : "💎 ") : "";
         const ver = item.is_verified ? " ☑️" : "";
-        const mediaUrl = item.media_file_id ? `/api/media/${encodeURIComponent(item.media_file_id)}` : "";
-        const photoUrl = item.photo_file_id ? `/api/media/${encodeURIComponent(item.photo_file_id)}` : "";
+        const body = document.createElement("div");
+        body.className = "body";
 
-        card.innerHTML = `
-          ${photoUrl ? `<img class="avatar" src="${photoUrl}" loading="lazy" />` : ""}
-          <div class="body">
-            <div class="title">${badge}${item.name}, ${item.age}${ver}</div>
-            <div class="meta">📍 ${item.location} • ${item.online_status}</div>
-            ${item.bio ? `<div class="bio">${item.bio}</div>` : ""}
-            ${item.message_text ? `<div class="msg-box">💌 ${item.message_text}</div>` : ""}
-            ${item.media_type === "voice" && mediaUrl ? `<button class="media-btn" data-url="${mediaUrl}">${I18N[lang].play}</button>` : ""}
-            ${item.media_type === "video_note" && mediaUrl ? `<video class="note" src="${mediaUrl}" controls playsinline></video>` : ""}
-            <div class="actions">
-              <button class="act btn-match">${I18N[lang].match}</button>
-              <button class="act btn-skip">${I18N[lang].skip}</button>
-              <button class="act btn-rep">${I18N[lang].rep}</button>
-            </div>
-          </div>
-        `;
-
-        const voiceBtn = card.querySelector(".media-btn");
-        if (voiceBtn) {
-          voiceBtn.onclick = () => playOggWithFallback(voiceBtn.dataset.url, voiceBtn);
+        if (item.photo_file_id) {
+          const avatar = document.createElement("img");
+          avatar.className = "avatar";
+          avatar.loading = "lazy";
+          card.appendChild(avatar);
+          loadMediaOnView(avatar, item.photo_file_id);
         }
-        card.querySelector(".btn-match").onclick = () => sendAction(item.user_id, "match", card);
-        card.querySelector(".btn-skip").onclick = () => sendAction(item.user_id, "skip", card);
-        card.querySelector(".btn-rep").onclick = () => sendAction(item.user_id, "report", card);
+
+        const title = document.createElement("div");
+        title.className = "title";
+        title.textContent = `${badge}${item.name}, ${item.age}${ver}`;
+        body.appendChild(title);
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        meta.textContent = `📍 ${item.location} • ${item.online_status}`;
+        body.appendChild(meta);
+
+        if (item.bio) {
+          const bio = document.createElement("div");
+          bio.className = "bio";
+          bio.textContent = item.bio;
+          body.appendChild(bio);
+        }
+        if (item.message_text) {
+          const message = document.createElement("div");
+          message.className = "msg-box";
+          message.textContent = `💌 ${item.message_text}`;
+          body.appendChild(message);
+        }
+
+        if (item.media_file_id && item.media_type === "voice") {
+          const voiceBtn = document.createElement("button");
+          voiceBtn.className = "media-btn";
+          voiceBtn.textContent = I18N[lang].play;
+          voiceBtn.onclick = async () => {
+            voiceBtn.disabled = true;
+            try {
+              await playOggWithFallback(await loadMedia(item.media_file_id), voiceBtn);
+            } catch (e) {
+              voiceBtn.disabled = false;
+              voiceBtn.textContent = "⚠️ Error";
+            }
+          };
+          body.appendChild(voiceBtn);
+        } else if (item.media_file_id && item.media_type === "audio") {
+          const audio = document.createElement("audio");
+          audio.className = "player";
+          audio.controls = true;
+          body.appendChild(audio);
+          loadMediaOnView(audio, item.media_file_id);
+        } else if (item.media_file_id && item.media_type === "video_note") {
+          const video = document.createElement("video");
+          video.className = "note";
+          video.controls = true;
+          video.playsInline = true;
+          body.appendChild(video);
+          loadMediaOnView(video, item.media_file_id);
+        }
+
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        for (const [className, action, label] of [
+          ["btn-match", "match", I18N[lang].match],
+          ["btn-skip", "skip", I18N[lang].skip],
+          ["btn-rep", "report", I18N[lang].rep]
+        ]) {
+          const button = document.createElement("button");
+          button.className = `act ${className}`;
+          button.textContent = label;
+          button.onclick = () => sendAction(item.user_id, action, card);
+          actions.appendChild(button);
+        }
+        body.appendChild(actions);
+        card.appendChild(body);
         list.appendChild(card);
       }
     }

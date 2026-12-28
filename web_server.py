@@ -3,6 +3,7 @@ import hmac
 import json
 from datetime import datetime, timezone
 from pathlib import Path
+import time
 from typing import Optional, Dict, Any
 from urllib.parse import parse_qsl
 
@@ -28,13 +29,21 @@ def verify_telegram_init_data(init_data: str) -> Optional[Dict[str, Any]]:
     calc_hash = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(calc_hash, received_hash):
         return None
+    try:
+        auth_date = int(pairs["auth_date"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    now = int(time.time())
+    if auth_date > now + 60 or now - auth_date > 86400:
+        return None
     user_json = pairs.get("user")
     if not user_json:
         return None
     try:
-        return json.loads(user_json)
-    except Exception:
+        user = json.loads(user_json)
+    except (TypeError, ValueError):
         return None
+    return user if isinstance(user, dict) and type(user.get("id")) is int else None
 
 
 def _online_text(last_active: Optional[datetime], lang: str) -> str:
@@ -104,11 +113,32 @@ def create_web_app(bot: Bot) -> web.Application:
         me = await db.get_user(int(tg_user["id"]))
         if not me or not db.is_user_vip(me):
             return web.json_response({"ok": False, "error": "VIP required"}, status=403)
-        payload = await request.json()
-        other_id = int(payload.get("viewer_id", 0))
-        action = payload.get("action")
-        if not other_id or action not in ("match", "skip", "report"):
+        if request.content_type != "application/json":
             return web.json_response({"ok": False, "error": "Bad request"}, status=400)
+        try:
+            payload = await request.json()
+            other_id = int(payload.get("viewer_id", 0))
+        except (AttributeError, TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "Bad request"}, status=400)
+        action = payload.get("action")
+        if other_id <= 0 or action not in ("match", "skip", "report"):
+            return web.json_response({"ok": False, "error": "Bad request"}, status=400)
+
+        incoming_like = await db.pool.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT 1 FROM likes_views
+                WHERE viewer_id = $1
+                  AND target_id = $2
+                  AND action IN ('like', 'superlike', 'matched')
+                  AND is_seen_by_target = FALSE
+                  AND viewed_at <= NOW() - INTERVAL '3 hours'
+            )
+            """,
+            other_id, me["user_id"],
+        )
+        if not incoming_like:
+            return web.json_response({"ok": False, "error": "Like not found"}, status=404)
 
         await db.mark_like_seen(other_id, me["user_id"])
         is_match = False
@@ -140,7 +170,36 @@ def create_web_app(bot: Bot) -> web.Application:
         return web.json_response({"ok": True, "is_match": is_match})
 
     async def api_media(request: web.Request) -> web.StreamResponse:
+        init_data = request.headers.get("X-Telegram-Init-Data", "")
+        tg_user = verify_telegram_init_data(init_data)
+        if not tg_user:
+            return web.Response(status=401)
+        user = await db.get_user(tg_user["id"])
+        if not user or not db.is_user_vip(user):
+            return web.Response(status=403)
+
         file_id = request.match_info["file_id"]
+        is_allowed = await db.pool.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM likes_views lv
+                JOIN users u ON u.user_id = lv.viewer_id
+                WHERE lv.target_id = $1
+                  AND lv.action IN ('like', 'superlike', 'matched')
+                  AND (
+                      u.photo_id = $2
+                      OR lv.audio_file_id = $2
+                      OR lv.voice_file_id = $2
+                      OR lv.video_note_file_id = $2
+                  )
+            )
+            """,
+            user["user_id"], file_id,
+        )
+        if not is_allowed:
+            return web.Response(status=404)
+
         try:
             tg_file = await bot.get_file(file_id)
             file_url = f"https://api.telegram.org/file/bot{config.BOT_TOKEN}/{tg_file.file_path}"
@@ -150,7 +209,7 @@ def create_web_app(bot: Bot) -> web.Application:
                         return web.Response(status=404)
                     ctype = resp.headers.get("Content-Type", "application/octet-stream")
                     body = await resp.read()
-                    return web.Response(body=body, content_type=ctype, headers={"Cache-Control": "public, max-age=3600"})
+                    return web.Response(body=body, content_type=ctype, headers={"Cache-Control": "private, no-store"})
         except Exception:
             return web.Response(status=404)
 

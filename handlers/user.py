@@ -802,24 +802,33 @@ async def feed_superlike_send(message: Message, state: FSMContext) -> None:
     msg_text = None
     voice_id = None
     vnote_id = None
+    audio_id = None
 
-    if message.voice and is_vip:
-        voice_id = message.voice.file_id
-    elif message.video_note and is_vip:
-        vnote_id = message.video_note.file_id
+    if message.voice or message.video_note or message.audio:
+        if not is_vip:
+            return await message.answer(t(lang, "vip_only"), reply_markup=kb.superlike_kb(lang))
+        if message.voice:
+            voice_id = message.voice.file_id
+        elif message.video_note:
+            vnote_id = message.video_note.file_id
+        else:
+            audio_id = message.audio.file_id
     elif message.text:
         msg_text = txt[:300]
     else:
-        return await message.answer(t(lang, "vip_only"), reply_markup=kb.superlike_kb(lang))
+        return await message.answer(t(lang, "bad_superlike_media"), reply_markup=kb.superlike_kb(lang))
 
     await db.pool.execute(
         """
-        INSERT INTO likes_views (viewer_id, target_id, action, message_text, voice_file_id, video_note_file_id)
-        VALUES ($1, $2, 'superlike', $3, $4, $5)
+        INSERT INTO likes_views (
+            viewer_id, target_id, action, message_text, voice_file_id, video_note_file_id, audio_file_id
+        )
+        VALUES ($1, $2, 'superlike', $3, $4, $5, $6)
         ON CONFLICT (viewer_id, target_id)
-        DO UPDATE SET action = 'superlike', message_text = $3, voice_file_id = $4, video_note_file_id = $5, viewed_at = NOW()
+        DO UPDATE SET action = 'superlike', message_text = $3, voice_file_id = $4,
+                      video_note_file_id = $5, audio_file_id = $6, viewed_at = NOW()
         """,
-        viewer["user_id"], tid, msg_text, voice_id, vnote_id,
+        viewer["user_id"], tid, msg_text, voice_id, vnote_id, audio_id,
     )
     await db.mark_like_seen(tid, viewer["user_id"])
     await message.answer(t(lang, "superlike_sent"))
@@ -915,16 +924,27 @@ async def vip_menu_actions(message: Message, state: FSMContext) -> None:
 
 @router.callback_query(F.data.startswith("refund:"))
 async def cb_request_refund(call: CallbackQuery) -> None:
-    await call.answer()
-    pid = int(call.data.split(":", 1)[1])
+    try:
+        pid = int(call.data.split(":", 1)[1])
+    except (IndexError, ValueError):
+        return await call.answer("Некорректный платёж.", show_alert=True)
     user = await db.get_user(call.from_user.id)
     if not user:
-        return
+        return await call.answer("Пользователь не найден.", show_alert=True)
     lang = user["lang"] or "ru"
-    await db.pool.execute(
-        "UPDATE payments SET status = 'pending_refund' WHERE id = $1 AND user_id = $2",
-        pid, user["user_id"],
-    )
+    payment = await db.request_payment_refund(user["user_id"], pid)
+    if not payment:
+        return await call.answer(t(lang, "refund_not_eligible"), show_alert=True)
+    await call.answer()
+    if config.ADMIN_ID:
+        try:
+            await call.bot.send_message(
+                config.ADMIN_ID,
+                f"💸 Запрос возврата Stars!\nПлатёж #{payment['id']} | User ID: <code>{user['user_id']}</code> | {payment['amount']} ⭐",
+                parse_mode="HTML",
+            )
+        except Exception as e:
+            logger.warning("Failed to notify admin about refund request #%s: %s", payment["id"], e)
     await call.message.answer(
         t(lang, "refund_requested"),
         reply_markup=kb.contact_admin_inline(lang),

@@ -80,6 +80,7 @@ async def init_db() -> asyncpg.Pool:
             message_text TEXT,
             voice_file_id TEXT,
             video_note_file_id TEXT,
+            audio_file_id TEXT,
             is_seen_by_target BOOLEAN NOT NULL DEFAULT FALSE,
             viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             UNIQUE(viewer_id, target_id)
@@ -218,6 +219,7 @@ async def init_db() -> asyncpg.Pool:
             ADD COLUMN IF NOT EXISTS message_text TEXT,
             ADD COLUMN IF NOT EXISTS voice_file_id TEXT,
             ADD COLUMN IF NOT EXISTS video_note_file_id TEXT,
+            ADD COLUMN IF NOT EXISTS audio_file_id TEXT,
             ADD COLUMN IF NOT EXISTS is_seen_by_target BOOLEAN NOT NULL DEFAULT FALSE,
             ADD COLUMN IF NOT EXISTS viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
@@ -398,17 +400,22 @@ is_vip = is_vip_record
 
 def parse_ban_duration(raw: str) -> Optional[timedelta]:
     text = raw.strip().lower()
-    if any(w in text for w in ("навсегда", "вечн", "perm", "forever", "0")):
+    if text == "0" or any(w in text for w in ("навсегда", "вечн", "perm", "forever")):
         return None
-    m = re.search(r"(\d+)", text)
+    m = re.fullmatch(r"(\d+)\s*(.*)", text)
     if not m:
-        return timedelta(days=1)
+        raise ValueError("Enter a duration such as '7 days', '1 hour', or 'forever'")
     val = int(m.group(1))
-    if any(w in text for w in ("час", "ч", "hour", "h")):
+    unit = m.group(2).strip()
+    if val <= 0:
+        raise ValueError("Duration must be greater than zero")
+    if unit.startswith(("час", "ч", "hour")) or unit in {"h", "hr", "hrs"}:
         return timedelta(hours=max(1, val))
-    if any(w in text for w in ("мин", "min", "m")):
+    if unit.startswith(("мин", "minute", "min")) or unit == "m":
         return timedelta(minutes=max(1, val))
-    return timedelta(days=max(1, val))
+    if not unit or unit.startswith(("д", "day")) or unit == "d":
+        return timedelta(days=val)
+    raise ValueError("Unsupported duration unit")
 
 
 async def get_user(user_id: int) -> Optional[asyncpg.Record]:
@@ -558,6 +565,21 @@ async def set_payment_status(payment_id: int, status: str) -> None:
     await pool.execute("UPDATE payments SET status = $2 WHERE id = $1", payment_id, status)
 
 
+async def request_payment_refund(user_id: int, payment_id: int) -> Optional[asyncpg.Record]:
+    return await pool.fetchrow(
+        """
+        UPDATE payments
+        SET status = 'pending_refund'
+        WHERE id = $1
+          AND user_id = $2
+          AND status = 'paid'
+          AND refund_deadline > NOW()
+        RETURNING id, amount, tariff
+        """,
+        payment_id, user_id,
+    )
+
+
 async def get_incoming_likes(user_id: int) -> list[asyncpg.Record]:
     return await pool.fetch(
         """
@@ -567,11 +589,12 @@ async def get_incoming_likes(user_id: int) -> list[asyncpg.Record]:
             u.city, u.last_active_at, u.bio, u.photo_id AS photo_file_id,
             lv.action, lv.message_text,
             CASE
+                WHEN lv.audio_file_id IS NOT NULL THEN 'audio'
                 WHEN lv.video_note_file_id IS NOT NULL THEN 'video_note'
                 WHEN lv.voice_file_id IS NOT NULL THEN 'voice'
                 ELSE NULL
             END AS media_type,
-            COALESCE(lv.video_note_file_id, lv.voice_file_id) AS media_file_id
+            COALESCE(lv.audio_file_id, lv.video_note_file_id, lv.voice_file_id) AS media_file_id
         FROM likes_views lv
         JOIN users u ON u.user_id = lv.viewer_id
         WHERE lv.target_id = $1
