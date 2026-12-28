@@ -12,7 +12,12 @@ pool: Optional[asyncpg.Pool] = None
 
 async def init_db() -> asyncpg.Pool:
     global pool
-    pool = await asyncpg.create_pool(dsn=config.DATABASE_URL, min_size=1, max_size=10)
+    pool = await asyncpg.create_pool(
+        dsn=config.DATABASE_URL,
+        min_size=1,
+        max_size=10,
+        statement_cache_size=0,
+    )
     async with pool.acquire() as conn:
         await conn.execute("""
         CREATE TABLE IF NOT EXISTS users (
