@@ -205,6 +205,8 @@ async def init_db() -> asyncpg.Pool:
         WHERE LOWER(target_gender) IN ('male', 'female', 'all');
 
         DO $$
+        DECLARE
+            r RECORD;
         BEGIN
             IF EXISTS (
                 SELECT 1 FROM information_schema.columns
@@ -278,7 +280,16 @@ async def init_db() -> asyncpg.Pool:
                 WHERE table_schema = 'public' AND table_name = 'translations_cache' AND column_name = 'source_text_hash'
             ) THEN
                 EXECUTE 'UPDATE translations_cache SET source_hash = COALESCE(source_hash, source_text_hash)';
-                EXECUTE 'ALTER TABLE translations_cache ALTER COLUMN source_text_hash DROP NOT NULL';
+                FOR r IN
+                    SELECT conname
+                    FROM pg_constraint
+                    WHERE conrelid = 'public.translations_cache'::regclass
+                      AND pg_get_constraintdef(oid) LIKE '%source_text_hash%'
+                LOOP
+                    EXECUTE format('ALTER TABLE translations_cache DROP CONSTRAINT %I', r.conname);
+                END LOOP;
+                EXECUTE 'ALTER TABLE translations_cache ALTER COLUMN source_hash SET NOT NULL';
+                EXECUTE 'ALTER TABLE translations_cache DROP COLUMN source_text_hash';
             END IF;
             IF EXISTS (
                 SELECT 1 FROM information_schema.columns
