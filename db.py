@@ -128,6 +128,9 @@ def is_vip_record(user: Optional[asyncpg.Record]) -> bool:
     return False
 
 
+is_user_vip = is_vip_record
+
+
 def parse_ban_duration(raw: str) -> Optional[timedelta]:
     """
     Парсит '1 час', '12 часов', '1 день', '7 дней', 'навсегда'.
@@ -222,7 +225,6 @@ async def process_referral_completion(new_user_id: int) -> Optional[Dict[str, An
     if not user or not user["referred_by"]:
         return None
     inviter_id = user["referred_by"]
-    # Засчитываем только один раз: сбрасываем флаг начисления через отрицательное/отдельное поле или проверку
     already = await pool.fetchval(
         "SELECT 1 FROM users WHERE user_id = $1 AND referred_by = -1", new_user_id
     )
