@@ -7,8 +7,18 @@ async def find_next_candidate(viewer: Dict[str, Any]) -> Optional[Dict[str, Any]
     viewer_id = viewer["user_id"]
     viewer_age = viewer["age"] or 18
     min_age, max_age = (12, 17) if viewer_age <= 17 else (18, 35)
-    viewer_gender = viewer["gender"] or "M"
-    target_gender = viewer["target_gender"] or "ALL"
+    viewer_gender = str(viewer["gender"] or "M").strip().upper()
+    if viewer_gender in ("MALE", "M", "BOY", "MAN"):
+        viewer_gender = "M"
+    elif viewer_gender in ("FEMALE", "F", "GIRL", "WOMAN"):
+        viewer_gender = "F"
+    target_gender = str(viewer.get("target_gender") or "ALL").strip().upper()
+    if target_gender in ("MALE", "M", "BOY", "MAN"):
+        target_gender = "M"
+    elif target_gender in ("FEMALE", "F", "GIRL", "WOMAN"):
+        target_gender = "F"
+    elif target_gender in ("ALL", "ANY"):
+        target_gender = "ALL"
     vip = db.is_vip_record(viewer)
 
     conditions = [

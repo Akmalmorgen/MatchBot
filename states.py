@@ -19,6 +19,8 @@ class RegState(StatesGroup):
 class ProfileEditState(StatesGroup):
     name = State()
     age = State()
+    gender = State()
+    target_gender = State()
     bio = State()
     interests = State()
     photo = State()

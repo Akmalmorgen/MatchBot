@@ -183,6 +183,10 @@ def profile_kb(lang: str = "ru", is_vip: bool = False) -> ReplyKeyboardMarkup:
                 KeyboardButton(text=t(lang, "btn_edit_geo")),
             ],
             [
+                KeyboardButton(text=t(lang, "btn_edit_gender")),
+                KeyboardButton(text=t(lang, "btn_edit_target_gender")),
+            ],
+            [
                 KeyboardButton(text=t(lang, "btn_toggle_pause")),
                 KeyboardButton(text=t(lang, "btn_vip_country")),
             ],
