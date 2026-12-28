@@ -69,6 +69,15 @@ async def start_web_app(bot: Bot) -> Optional[web.AppRunner]:
     return runner
 
 
+async def _send_nudge(bot: Bot, user_id: int, lang: str) -> None:
+    try:
+        await bot.send_message(user_id, t(lang, "nudge_msg"))
+    except Exception as e:
+        logging.warning("Failed to send reminder to user %s: %s", user_id, e)
+        return
+    await db.update_user(user_id, reminder_sent=True)
+
+
 async def nudge_loop(bot: Bot) -> None:
     while True:
         await asyncio.sleep(3600)
@@ -88,11 +97,7 @@ async def nudge_loop(bot: Bot) -> None:
                 """
             )
             for r in rows:
-                try:
-                    await bot.send_message(r["user_id"], t(r["lang"], "nudge_msg"))
-                except Exception:
-                    pass
-                await db.update_user(r["user_id"], reminder_sent=True)
+                await _send_nudge(bot, r["user_id"], r["lang"])
                 await asyncio.sleep(0.05)
         except Exception as e:
             logging.warning("Nudge loop error: %s", e)
