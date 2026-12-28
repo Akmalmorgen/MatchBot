@@ -1,3 +1,4 @@
+from typing import Optional, List, Any
 from aiogram.types import (
     ReplyKeyboardMarkup,
     KeyboardButton,
@@ -6,22 +7,19 @@ from aiogram.types import (
     WebAppInfo,
 )
 import config
-from locales import t, LANG_NAMES, country_label
+from locales import t, LANG_NAMES, COUNTRY_LABELS
 
 
 def lang_kb() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text=LANG_NAMES["ru"]), KeyboardButton(text=LANG_NAMES["uz"])],
-            [KeyboardButton(text=LANG_NAMES["kz"]), KeyboardButton(text=LANG_NAMES["kg"])],
-            [KeyboardButton(text=LANG_NAMES["tm"]), KeyboardButton(text=LANG_NAMES["az"])],
-        ],
-        resize_keyboard=True,
-        one_time_keyboard=True,
-    )
+    codes = list(LANG_NAMES.keys())
+    rows = []
+    for i in range(0, len(codes), 2):
+        row = [KeyboardButton(text=LANG_NAMES[c]) for c in codes[i : i + 2]]
+        rows.append(row)
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, one_time_keyboard=True)
 
 
-def human_check_kb(lang: str) -> ReplyKeyboardMarkup:
+def human_check_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text=t(lang, "btn_im_human"), style="success")]],
         resize_keyboard=True,
@@ -29,7 +27,7 @@ def human_check_kb(lang: str) -> ReplyKeyboardMarkup:
     )
 
 
-def rules_kb(lang: str) -> ReplyKeyboardMarkup:
+def rules_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text=t(lang, "btn_accept_rules"), style="success")]],
         resize_keyboard=True,
@@ -37,7 +35,7 @@ def rules_kb(lang: str) -> ReplyKeyboardMarkup:
     )
 
 
-def cancel_kb(lang: str) -> ReplyKeyboardMarkup:
+def cancel_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text=t(lang, "btn_cancel"), style="danger")]],
         resize_keyboard=True,
@@ -45,7 +43,7 @@ def cancel_kb(lang: str) -> ReplyKeyboardMarkup:
     )
 
 
-def skip_kb(lang: str) -> ReplyKeyboardMarkup:
+def skip_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text=t(lang, "btn_skip"))]],
         resize_keyboard=True,
@@ -53,29 +51,20 @@ def skip_kb(lang: str) -> ReplyKeyboardMarkup:
     )
 
 
-def skip_cancel_kb(lang: str) -> ReplyKeyboardMarkup:
+def gender_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=t(lang, "btn_skip"))],
-            [KeyboardButton(text=t(lang, "btn_cancel"), style="danger")],
+            [
+                KeyboardButton(text=t(lang, "btn_male")),
+                KeyboardButton(text=t(lang, "btn_female")),
+            ]
         ],
         resize_keyboard=True,
         one_time_keyboard=True,
     )
 
 
-def gender_kb(lang: str) -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[[
-            KeyboardButton(text=t(lang, "btn_male")),
-            KeyboardButton(text=t(lang, "btn_female")),
-        ]],
-        resize_keyboard=True,
-        one_time_keyboard=True,
-    )
-
-
-def target_gender_kb(lang: str) -> ReplyKeyboardMarkup:
+def target_gender_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [
@@ -89,17 +78,29 @@ def target_gender_kb(lang: str) -> ReplyKeyboardMarkup:
     )
 
 
-def geo_kb(lang: str, with_cancel: bool = False) -> ReplyKeyboardMarkup:
-    rows = [
-        [KeyboardButton(text=t(lang, "btn_send_geo"), request_location=True, style="success")],
-        [KeyboardButton(text=t(lang, "btn_skip"))],
-    ]
-    if with_cancel:
-        rows.append([KeyboardButton(text=t(lang, "btn_cancel"), style="danger")])
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, one_time_keyboard=True)
+def geo_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=t(lang, "btn_send_geo"), request_location=True, style="primary")],
+            [KeyboardButton(text=t(lang, "btn_skip"))],
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
 
 
-def check_username_kb(lang: str) -> ReplyKeyboardMarkup:
+def edit_geo_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=t(lang, "btn_send_geo"), request_location=True, style="primary")],
+            [KeyboardButton(text=t(lang, "btn_cancel"))],
+        ],
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+
+
+def check_username_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text=t(lang, "btn_check_username"), style="primary")]],
         resize_keyboard=True,
@@ -111,11 +112,11 @@ def main_menu_kb(lang: str, user_id: int, role: str) -> ReplyKeyboardMarkup:
     rows = [
         [
             KeyboardButton(text=t(lang, "btn_m1"), style="success"),
-            KeyboardButton(text=t(lang, "btn_m2")),
+            KeyboardButton(text=t(lang, "btn_m4"), style="primary"),
         ],
         [
             KeyboardButton(text=t(lang, "btn_m3")),
-            KeyboardButton(text=t(lang, "btn_m4"), style="primary"),
+            KeyboardButton(text=t(lang, "btn_m2")),
         ],
         [
             KeyboardButton(text=t(lang, "btn_m5")),
@@ -129,27 +130,29 @@ def main_menu_kb(lang: str, user_id: int, role: str) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
-def feed_kb(lang: str, is_vip: bool) -> ReplyKeyboardMarkup:
-    row1 = [
-        KeyboardButton(text="❤️", style="success"),
-        KeyboardButton(text="💌", style="primary"),
-        KeyboardButton(text="👎", style="danger"),
-    ]
-    row2 = []
-    if is_vip:
-        row2.append(KeyboardButton(text="↩️"))
-    row2.append(KeyboardButton(text="⚠️"))
-    row2.append(KeyboardButton(text=t(lang, "btn_stop_feed"), style="danger"))
-    return ReplyKeyboardMarkup(keyboard=[row1, row2], resize_keyboard=True)
-
-
-def icebreaker_kb(lang: str) -> ReplyKeyboardMarkup:
+def feed_kb(lang: str = "ru", is_vip: bool = False) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=t(lang, "ice1"))],
-            [KeyboardButton(text=t(lang, "ice2"))],
-            [KeyboardButton(text=t(lang, "ice3"))],
-            [KeyboardButton(text=t(lang, "ice4"))],
+            [
+                KeyboardButton(text=t(lang, "btn_like"), style="success"),
+                KeyboardButton(text=t(lang, "btn_superlike"), style="primary"),
+                KeyboardButton(text=t(lang, "btn_dislike")),
+            ],
+            [
+                KeyboardButton(text=t(lang, "btn_rewind")),
+                KeyboardButton(text=t(lang, "btn_report")),
+                KeyboardButton(text=t(lang, "btn_stop_feed")),
+            ],
+        ],
+        resize_keyboard=True,
+    )
+
+
+def superlike_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=t(lang, "ice1")), KeyboardButton(text=t(lang, "ice2"))],
+            [KeyboardButton(text=t(lang, "ice3")), KeyboardButton(text=t(lang, "ice4"))],
             [KeyboardButton(text=t(lang, "btn_cancel"), style="danger")],
         ],
         resize_keyboard=True,
@@ -157,36 +160,40 @@ def icebreaker_kb(lang: str) -> ReplyKeyboardMarkup:
     )
 
 
-def profile_edit_kb(lang: str, is_vip: bool) -> ReplyKeyboardMarkup:
-    rows = [
-        [
-            KeyboardButton(text=t(lang, "btn_edit_photo")),
-            KeyboardButton(text=t(lang, "btn_edit_bio")),
+def profile_kb(lang: str = "ru", is_vip: bool = False) -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [
+                KeyboardButton(text=t(lang, "btn_edit_photo")),
+                KeyboardButton(text=t(lang, "btn_edit_bio")),
+            ],
+            [
+                KeyboardButton(text=t(lang, "btn_edit_geo")),
+                KeyboardButton(text=t(lang, "btn_toggle_pause")),
+            ],
+            [
+                KeyboardButton(text=t(lang, "btn_vip_country")),
+                KeyboardButton(text=t(lang, "btn_stop_feed")),
+            ],
         ],
-        [
-            KeyboardButton(text=t(lang, "btn_edit_geo")),
-            KeyboardButton(text=t(lang, "btn_toggle_pause")),
-        ],
-    ]
-    if is_vip:
-        rows.append([KeyboardButton(text=t(lang, "btn_vip_country"), style="primary")])
-    rows.append([KeyboardButton(text=t(lang, "btn_back"), style="danger")])
-    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+        resize_keyboard=True,
+    )
 
 
-def vip_countries_kb(lang: str) -> ReplyKeyboardMarkup:
-    codes = ["RU", "UZ", "KZ", "KG", "TM", "AZ"]
-    rows = [
-        [KeyboardButton(text=country_label(codes[0], lang)), KeyboardButton(text=country_label(codes[1], lang))],
-        [KeyboardButton(text=country_label(codes[2], lang)), KeyboardButton(text=country_label(codes[3], lang))],
-        [KeyboardButton(text=country_label(codes[4], lang)), KeyboardButton(text=country_label(codes[5], lang))],
-        [KeyboardButton(text=country_label("ALL", lang), style="primary")],
-        [KeyboardButton(text=t(lang, "btn_cancel"), style="danger")],
-    ]
+def vip_country_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
+    codes = ["RU", "UZ", "KZ", "KG", "TM", "AZ", "ALL"]
+    rows = []
+    for i in range(0, len(codes), 2):
+        row = [
+            KeyboardButton(text=COUNTRY_LABELS[c].get(lang, COUNTRY_LABELS[c]["ru"]))
+            for c in codes[i : i + 2]
+        ]
+        rows.append(row)
+    rows.append([KeyboardButton(text=t(lang, "btn_back"))])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True, one_time_keyboard=True)
 
 
-def vip_menu_kb(lang: str) -> ReplyKeyboardMarkup:
+def vip_menu_kb(lang: str = "ru", *args: Any, **kwargs: Any) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=t(lang, "btn_vip_ref"), style="success")],
@@ -201,50 +208,77 @@ def vip_menu_kb(lang: str) -> ReplyKeyboardMarkup:
             [KeyboardButton(text=t(lang, "btn_vip_f"), style="primary")],
             [
                 KeyboardButton(text=t(lang, "btn_vip_refunds")),
-                KeyboardButton(text=t(lang, "btn_back"), style="danger"),
+                KeyboardButton(text=t(lang, "btn_stop_feed")),
             ],
         ],
         resize_keyboard=True,
     )
 
 
-def refunds_kb(lang: str) -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [KeyboardButton(text=t(lang, "refund_btn"), style="primary")],
-            [KeyboardButton(text=t(lang, "btn_back"), style="danger")],
-        ],
-        resize_keyboard=True,
+def stars_pay_inline(lang: str = "ru", amount: int = 0, *args: Any, **kwargs: Any) -> InlineKeyboardMarkup:
+    label = f"⭐ Оплатить {amount} Stars" if amount else "⭐ Оплатить Stars"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=label, pay=True)]]
     )
 
 
+def refunds_kb(*args: Any, **kwargs: Any) -> InlineKeyboardMarkup:
+    lang = "ru"
+    rows: List[Any] = []
+    for a in args:
+        if isinstance(a, str):
+            lang = a
+        elif isinstance(a, (list, tuple)):
+            rows = list(a)
+    buttons = []
+    for r in rows:
+        pid = r["id"] if isinstance(r, dict) or hasattr(r, "__getitem__") else r
+        tariff = r.get("tariff", "") if hasattr(r, "get") else (r["tariff"] if "tariff" in r else "")
+        amount = r.get("amount", "") if hasattr(r, "get") else (r["amount"] if "amount" in r else "")
+        txt = f"{t(lang, 'refund_btn')} #{pid} ({tariff} — {amount}⭐)" if tariff else f"{t(lang, 'refund_btn')} #{pid}"
+        buttons.append([InlineKeyboardButton(text=txt, callback_data=f"refund:{pid}")])
+    return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def contact_admin_inline(lang: str = "ru") -> InlineKeyboardMarkup:
+    if config.ADMIN_USERNAME:
+        url = f"https://t.me/{config.ADMIN_USERNAME}"
+    else:
+        url = f"tg://user?id={config.ADMIN_ID}"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=t(lang, "btn_contact_admin"), url=url)]]
+    )
+
+
+def webapp_inline_kb(lang: str = "ru", url: str = "") -> InlineKeyboardMarkup:
+    target_url = url or (f"{config.WEBAPP_URL}/webapp" if config.WEBAPP_URL else "")
+    if target_url.startswith("https://"):
+        btn = InlineKeyboardButton(text=t(lang, "btn_open_webapp"), web_app=WebAppInfo(url=target_url))
+    else:
+        btn = InlineKeyboardButton(text=t(lang, "btn_open_webapp"), callback_data="open_likes_fallback")
+    return InlineKeyboardMarkup(inline_keyboard=[[btn]])
+
+
+def write_dm_inline_kb(lang: str = "ru", username: Optional[str] = None, user_id: Optional[int] = None) -> InlineKeyboardMarkup:
+    if username:
+        url = f"https://t.me/{username.lstrip('@')}"
+    else:
+        url = f"tg://user?id={user_id}"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=t(lang, "btn_write_dm"), url=url)]]
+    )
+
+
+# --- Клавиатуры админа и модератора ---
 def admin_panel_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [
-                KeyboardButton(text="📊 Статистика", style="primary"),
-                KeyboardButton(text="📄 Выгрузить .txt отчёт"),
-            ],
-            [
-                KeyboardButton(text="📢 Пиар (Рассылка)", style="primary"),
-                KeyboardButton(text="🎥 Проверка анкет"),
-            ],
-            [
-                KeyboardButton(text="🚨 Жалобы", style="danger"),
-                KeyboardButton(text="🔍 Пробить анкету"),
-            ],
-            [
-                KeyboardButton(text="🔨 Забанить", style="danger"),
-                KeyboardButton(text="🕊 Разбанить", style="success"),
-            ],
-            [
-                KeyboardButton(text="🛡 Модераторы"),
-                KeyboardButton(text="👑 Выдать VIP / Сброс реф"),
-            ],
-            [
-                KeyboardButton(text="💳 Платежи и возвраты"),
-                KeyboardButton(text="🏠 Меню", style="danger"),
-            ],
+            [KeyboardButton(text="📊 Статистика"), KeyboardButton(text="📄 Выгрузить .txt отчёт")],
+            [KeyboardButton(text="🎥 Проверка анкет"), KeyboardButton(text="🚨 Жалобы")],
+            [KeyboardButton(text="🔍 Пробить анкету"), KeyboardButton(text="🔨 Забанить")],
+            [KeyboardButton(text="🕊 Разбанить"), KeyboardButton(text="🛡 Модераторы")],
+            [KeyboardButton(text="👑 Выдать VIP / Сброс реф"), KeyboardButton(text="📢 Пиар (Рассылка)")],
+            [KeyboardButton(text="💳 Платежи и возвраты"), KeyboardButton(text="🏠 Меню")],
         ],
         resize_keyboard=True,
     )
@@ -253,16 +287,9 @@ def admin_panel_kb() -> ReplyKeyboardMarkup:
 def mod_panel_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [
-                KeyboardButton(text="🎥 Проверка анкет", style="primary"),
-                KeyboardButton(text="🚨 Следующая жалоба", style="danger"),
-            ],
-            [KeyboardButton(text="🔍 Пробить анкету")],
-            [
-                KeyboardButton(text="🔨 Забанить", style="danger"),
-                KeyboardButton(text="🕊 Разбанить", style="success"),
-            ],
-            [KeyboardButton(text="🏠 Меню", style="danger")],
+            [KeyboardButton(text="🎥 Проверка анкет"), KeyboardButton(text="🚨 Жалобы")],
+            [KeyboardButton(text="🔍 Пробить анкету"), KeyboardButton(text="🔨 Забанить")],
+            [KeyboardButton(text="🕊 Разбанить"), KeyboardButton(text="🏠 Меню")],
         ],
         resize_keyboard=True,
     )
@@ -271,10 +298,7 @@ def mod_panel_kb() -> ReplyKeyboardMarkup:
 def verify_action_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [
-                KeyboardButton(text="✅ Пропустить", style="success"),
-                KeyboardButton(text="🔨 Бан", style="danger"),
-            ],
+            [KeyboardButton(text="✅ Пропустить", style="success"), KeyboardButton(text="🔨 Бан", style="danger")],
             [KeyboardButton(text="⬅️ Назад")],
         ],
         resize_keyboard=True,
@@ -284,14 +308,8 @@ def verify_action_kb() -> ReplyKeyboardMarkup:
 def report_action_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [
-                KeyboardButton(text="🔨 Бан", style="danger"),
-                KeyboardButton(text="🙈 Скрыть анкету"),
-            ],
-            [
-                KeyboardButton(text="✅ Пропустить", style="success"),
-                KeyboardButton(text="⬅️ Назад"),
-            ],
+            [KeyboardButton(text="🔨 Бан", style="danger"), KeyboardButton(text="🙈 Скрыть анкету")],
+            [KeyboardButton(text="✅ Пропустить", style="success"), KeyboardButton(text="⬅️ Назад")],
         ],
         resize_keyboard=True,
     )
@@ -300,14 +318,8 @@ def report_action_kb() -> ReplyKeyboardMarkup:
 def mods_submenu_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [
-                KeyboardButton(text="➕ Назначить модератора", style="success"),
-                KeyboardButton(text="➖ Снять модератора", style="danger"),
-            ],
-            [
-                KeyboardButton(text="📋 Список модераторов"),
-                KeyboardButton(text="⬅️ Назад"),
-            ],
+            [KeyboardButton(text="➕ Назначить модератора"), KeyboardButton(text="➖ Снять модератора")],
+            [KeyboardButton(text="📋 Список модераторов"), KeyboardButton(text="⬅️ Назад")],
         ],
         resize_keyboard=True,
     )
@@ -316,9 +328,21 @@ def mods_submenu_kb() -> ReplyKeyboardMarkup:
 def vip_ref_submenu_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="👑 Выдать VIP вручную", style="success")],
-            [KeyboardButton(text="🧹 Обнулить накрученные рефералы", style="danger")],
+            [KeyboardButton(text="👑 Выдать VIP вручную")],
+            [KeyboardButton(text="🧹 Обнулить накрученные рефералы")],
             [KeyboardButton(text="⬅️ Назад")],
+        ],
+        resize_keyboard=True,
+    )
+
+
+def broadcast_audience_kb() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text="👥 Все"), KeyboardButton(text="👨 Парни"), KeyboardButton(text="👩 Девушки")],
+            [KeyboardButton(text="🇷🇺 ru"), KeyboardButton(text="🇺🇿 uz"), KeyboardButton(text="🇰🇿 kz")],
+            [KeyboardButton(text="🇰🇬 kg"), KeyboardButton(text="🇹🇲 tm"), KeyboardButton(text="🇦🇿 az")],
+            [KeyboardButton(text="❌ Отмена", style="danger")],
         ],
         resize_keyboard=True,
     )
@@ -329,51 +353,8 @@ def payments_submenu_kb() -> ReplyKeyboardMarkup:
         keyboard=[
             [KeyboardButton(text="⏳ Список запросов возврата")],
             [KeyboardButton(text="🔍 Поиск платежей пользователя")],
-            [KeyboardButton(text="💸 Оформить возврат по ID", style="danger")],
+            [KeyboardButton(text="💸 Оформить возврат по ID")],
             [KeyboardButton(text="⬅️ Назад")],
         ],
         resize_keyboard=True,
-    )
-
-
-def broadcast_audience_kb() -> ReplyKeyboardMarkup:
-    return ReplyKeyboardMarkup(
-        keyboard=[
-            [
-                KeyboardButton(text="👥 Все", style="success"),
-                KeyboardButton(text="👨 Парни"),
-                KeyboardButton(text="👩 Девушки"),
-            ],
-            [
-                KeyboardButton(text="🇷🇺 ru"),
-                KeyboardButton(text="🇺🇿 uz"),
-                KeyboardButton(text="🇰🇿 kz"),
-            ],
-            [
-                KeyboardButton(text="🇰🇬 kg"),
-                KeyboardButton(text="🇹🇲 tm"),
-                KeyboardButton(text="🇦🇿 az"),
-            ],
-            [KeyboardButton(text="❌ Отмена", style="danger")],
-        ],
-        resize_keyboard=True,
-        one_time_keyboard=True,
-    )
-
-
-def dm_url_inline(label: str, username: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text=label, url=f"https://t.me/{username.lstrip('@')}", style="primary")]]
-    )
-
-
-def webapp_inline(label: str, url: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text=label, web_app=WebAppInfo(url=url), style="success")]]
-    )
-
-
-def stars_pay_inline(label: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text=label, pay=True)]]
     )
