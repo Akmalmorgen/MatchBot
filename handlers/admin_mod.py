@@ -9,7 +9,7 @@ from aiogram.types import Message, BufferedInputFile
 
 import config
 import db
-from locales import match_btn
+from locales import match_btn, t
 import keyboards as kb
 
 router = Router()
@@ -46,14 +46,27 @@ def staff_menu_kb(user_id: int):
     return kb.admin_panel_kb() if user_id == config.ADMIN_ID else kb.mod_panel_kb()
 
 
-@router.message(F.text.in_({"🏠 Меню", "⬅️ Назад", "❌ Отмена"}))
+@router.message(
+    F.func(
+        lambda m: m.text
+        and any(match_btn(m.text, key) for key in ("btn_stop_feed", "btn_back", "btn_cancel"))
+    )
+)
 async def staff_back_or_cancel(message: Message, state: FSMContext) -> None:
     user = await db.get_user(message.from_user.id)
     if not user:
         return
     cur = await state.get_state() or ""
+    lang = user["lang"] or "ru"
+    is_menu = match_btn(message.text or "", "btn_stop_feed")
 
     if cur.startswith("FeedFSM:"):
+        if is_menu:
+            await state.clear()
+            return await message.answer(
+                t(lang, "main_menu_title"),
+                reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
+            )
         from handlers.user import show_next_feed_card
         await state.set_state(None)
         return await show_next_feed_card(message, state, user)
@@ -61,20 +74,25 @@ async def staff_back_or_cancel(message: Message, state: FSMContext) -> None:
     if cur.startswith("EditProfileFSM:"):
         from handlers.user import open_my_profile
         await state.clear()
-        return await open_my_profile(message)
+        if is_menu:
+            return await message.answer(
+                t(lang, "main_menu_title"),
+                reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
+            )
+        return await open_my_profile(message, state)
 
     await state.clear()
-    if message.text == "🏠 Меню":
+    if is_menu:
         await message.answer(
-            "🏠 Главное меню:",
-            reply_markup=kb.main_menu_kb(user["lang"], user["user_id"], user["role"]),
+            t(lang, "main_menu_title"),
+            reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
         )
-    elif is_staff(user) and (cur.startswith("AdminModFSM:") or message.text == "⬅️ Назад"):
+    elif is_staff(user) and (cur.startswith("AdminModFSM:") or match_btn(message.text or "", "btn_back")):
         await message.answer("Панель управления:", reply_markup=staff_menu_kb(user["user_id"]))
     else:
         await message.answer(
-            "🏠 Главное меню:",
-            reply_markup=kb.main_menu_kb(user["lang"], user["user_id"], user["role"]),
+            t(lang, "main_menu_title"),
+            reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
         )
 
 

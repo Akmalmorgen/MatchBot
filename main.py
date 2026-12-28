@@ -2,6 +2,7 @@ import asyncio
 import inspect
 import logging
 import os
+from datetime import datetime, timezone
 from typing import Optional
 from aiohttp import web
 from aiogram import Bot, Dispatcher
@@ -75,12 +76,12 @@ async def _send_nudge(bot: Bot, user_id: int, lang: str) -> None:
     except Exception as e:
         logging.warning("Failed to send reminder to user %s: %s", user_id, e)
         return
-    await db.update_user(user_id, reminder_sent=True)
+    await db.update_user(user_id, last_nudge_at=datetime.now(timezone.utc))
 
 
 async def nudge_loop(bot: Bot) -> None:
     while True:
-        await asyncio.sleep(3600)
+        await asyncio.sleep(config.NUDGE_INTERVAL_SEC)
         try:
             if not db.pool:
                 continue
@@ -91,10 +92,15 @@ async def nudge_loop(bot: Bot) -> None:
                 WHERE reg_step = 'completed'
                   AND is_active = TRUE
                   AND is_banned = FALSE
-                  AND reminder_sent = FALSE
-                  AND last_active_at < NOW() - INTERVAL '24 hours'
+                  AND last_active_at < NOW() - ($1::double precision * INTERVAL '1 hour')
+                  AND (
+                      last_nudge_at IS NULL
+                      OR last_nudge_at < NOW() - ($1::double precision * INTERVAL '1 hour')
+                  )
+                ORDER BY last_nudge_at NULLS FIRST, last_active_at
                 LIMIT 100
-                """
+                """,
+                config.NUDGE_HOURS,
             )
             for r in rows:
                 await _send_nudge(bot, r["user_id"], r["lang"])

@@ -89,6 +89,17 @@ def geo_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
     )
 
 
+def geo_label_kb(lang: str = "ru", *, edit: bool = False) -> ReplyKeyboardMarkup:
+    buttons = [KeyboardButton(text=t(lang, "btn_skip"))]
+    if edit:
+        buttons.append(KeyboardButton(text=t(lang, "btn_cancel")))
+    return ReplyKeyboardMarkup(
+        keyboard=[buttons],
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+
+
 def edit_geo_kb(lang: str = "ru") -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
@@ -164,15 +175,18 @@ def profile_kb(lang: str = "ru", is_vip: bool = False) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [
+                KeyboardButton(text=t(lang, "btn_edit_name")),
                 KeyboardButton(text=t(lang, "btn_edit_photo")),
+            ],
+            [
                 KeyboardButton(text=t(lang, "btn_edit_bio")),
-            ],
-            [
                 KeyboardButton(text=t(lang, "btn_edit_geo")),
-                KeyboardButton(text=t(lang, "btn_toggle_pause")),
             ],
             [
+                KeyboardButton(text=t(lang, "btn_toggle_pause")),
                 KeyboardButton(text=t(lang, "btn_vip_country")),
+            ],
+            [
                 KeyboardButton(text=t(lang, "btn_stop_feed")),
             ],
         ],
