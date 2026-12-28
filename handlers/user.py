@@ -725,6 +725,7 @@ async def feed_action(message: Message, state: FSMContext) -> None:
             """,
             viewer["user_id"], tid,
         )
+        await db.mark_like_seen(tid, viewer["user_id"])
         await handle_mutual_or_notify(message, viewer, target, is_superlike=False)
         return await show_next_feed_card(message, state, viewer)
 
@@ -737,6 +738,7 @@ async def feed_action(message: Message, state: FSMContext) -> None:
             """,
             viewer["user_id"], tid,
         )
+        await db.mark_like_seen(tid, viewer["user_id"])
         return await show_next_feed_card(message, state, viewer)
 
     if match_btn(txt, "btn_superlike"):
@@ -789,6 +791,7 @@ async def feed_superlike_send(message: Message, state: FSMContext) -> None:
         """,
         viewer["user_id"], tid, msg_text, voice_id, vnote_id,
     )
+    await db.mark_like_seen(tid, viewer["user_id"])
     await message.answer(t(lang, "superlike_sent"))
     target = await db.get_user(tid)
     if target:
@@ -828,6 +831,7 @@ async def feed_report_send(message: Message, state: FSMContext) -> None:
             """,
             viewer["user_id"], tid,
         )
+        await db.mark_like_seen(tid, viewer["user_id"])
     await message.answer(t(lang, "report_sent"))
     await show_next_feed_card(message, state, viewer)
 
@@ -949,17 +953,9 @@ async def cb_open_likes_fallback(call: CallbackQuery) -> None:
     if not user:
         return
     lang = user["lang"] or "ru"
-    rows = await db.pool.fetch(
-        """
-        SELECT u.user_id, u.name, u.age, u.username, lv.action, lv.message_text
-        FROM likes_views lv
-        JOIN users u ON u.user_id = lv.viewer_id
-        WHERE lv.target_id = $1 AND lv.action IN ('like', 'superlike', 'matched')
-        ORDER BY lv.viewed_at DESC
-        LIMIT 15
-        """,
-        user["user_id"],
-    )
+    if not db.is_user_vip(user):
+        return await call.message.answer(t(lang, "vip_only"))
+    rows = await db.get_incoming_likes(user["user_id"])
     if not rows:
         return await call.message.answer(t(lang, "feed_empty"))
     for r in rows:
