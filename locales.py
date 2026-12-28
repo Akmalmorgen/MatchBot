@@ -67,10 +67,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "reg_done": "🎉 Анкета готова! Добро пожаловать в ленту знакомств.",
         "main_menu_title": "🏠 Главное меню:",
         "btn_m1": "🔥 1. Смотреть анкеты",
-        "btn_m2": "👤 2. Моя анкета",
+        "btn_m4": "👑 2. VIP статус",
         "btn_m3": "❤️ 3. Кто меня лайкнул",
-        "btn_m4": "👑 4. VIP статус",
-        "btn_m5": "📖 5. Помощь A–Z",
+        "btn_m2": "👤 4. Моя анкета",
+        "btn_m5": "📖 5. Помощь",
         "btn_lang": "🌐 Язык / Til",
         "btn_admin": "👑 Админ-панель",
         "btn_mod": "🛡 Панель модератора",
@@ -122,7 +122,46 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "refund_btn": "💸 Запросить возврат",
         "refund_requested": "⏳ Запрос на возврат отправлен. Свяжитесь с администратором:",
         "btn_contact_admin": "👑 Написать админу",
-        "help_text": "📖 <b>Помощь A–Z:</b>\n• Лента: ❤️ лайк, 💌 супер-лайк, 👎 пропуск, ↩️ назад (VIP), ⚠️ жалоба.\n• Профиль: фото, о себе и интересы, гео, пауза.\n• Безопасность: 12–17 и 18–35 полностью разделены; проверка видео-кружком даёт ☑️.\n• Рефералы: 10 друзей = 7 дней VIP.\n• Возврат Stars: доступен запрос в течение 48ч в меню VIP.",
+        "help_text": (
+            "📖 <b>Подробная помощь по боту</b>\n\n"
+            "<b>🏠 Кнопки главного меню:</b>\n\n"
+            "🔥 <b>1. Смотреть анкеты</b>\n"
+            "└ Открывает ленту знакомств по вашим фильтрам.\n"
+            "└ Кнопки под каждой анкетой:\n"
+            "   ❤️ — поставить лайк\n"
+            "   💌 — отправить супер-лайк с текстом (для VIP — голос или кружок)\n"
+            "   👎 — пропустить анкету\n"
+            "   ↩️ — вернуть прошлую анкету (VIP)\n"
+            "   ⚠️ — отправить жалобу модераторам\n"
+            "   🏠 — вернуться в главное меню\n\n"
+            "👑 <b>2. VIP статус</b>\n"
+            "└ Открывает привилегии и тарифы:\n"
+            "   • Безлимитные просмотры анкет в день\n"
+            "   • Доступ к разделу «Кто меня лайкнул»\n"
+            "   • Поиск по всем 6 странам без языкового барьера\n"
+            "   • Голосовые и видео-кружки в 💌\n"
+            "   • Приоритет в топе ленты и значок 👑 / 💎\n"
+            "   • Бесплатный VIP: <b>10 друзей = 7 дней VIP</b> по вашей ссылке\n"
+            "   • Возврат Telegram Stars доступен в течение 48 часов\n\n"
+            "❤️ <b>3. Кто меня лайкнул</b>\n"
+            "└ Открывает Mini App со списком всех, кому вы понравились (VIP).\n"
+            "└ Внутри видны фото, сообщения с переводом и кнопка ответа.\n\n"
+            "👤 <b>4. Моя анкета</b>\n"
+            "└ Просмотр и редактирование вашего профиля:\n"
+            "   📸 <b>Фото</b> — заменить основное фото\n"
+            "   📝 <b>О себе / Интересы</b> — обновить описание (до 400 символов)\n"
+            "   📍 <b>Геолокация</b> — обновить город по GPS или вручную\n"
+            "   ⏸ <b>Пауза / Активна</b> — скрыть или вернуть анкету в поиск\n"
+            "   🌍 <b>Страна поиска</b> — выбрать страну выдачи (VIP)\n\n"
+            "📖 <b>5. Помощь</b>\n"
+            "└ Полная инструкция по всем кнопкам и возможностям бота.\n\n"
+            "🌐 <b>Язык / Til</b>\n"
+            "└ Переключение языка меню и автоперевода (RU, UZ, KZ, KG, TM, AZ).\n\n"
+            "<b>🛡 Правила и безопасность:</b>\n"
+            "• Возрастные группы <b>12–17</b> и <b>18–35</b> полностью разделены.\n"
+            "• Живая проверка видео-кружком выдаёт галочку <b>☑️</b>.\n"
+            "• При взаимном лайке оба получают кнопку для перехода в ЛС."
+        ),
         "banned_msg": "🚫 Ваш аккаунт заблокирован.\nСрок: <b>{until}</b>\nПричина: {reason}",
         "perm_banned": "навсегда",
         "nudge_msg": "👋 Привет! Тебя давно не было — в ленте появились новые анкеты рядом. Загляни посмотреть!",
@@ -162,10 +201,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "reg_done": "🎉 Anketa tayyor! Tanishuv lentasiga xush kelibsiz.",
         "main_menu_title": "🏠 Asosiy menyu:",
         "btn_m1": "🔥 1. Anketalarni ko‘rish",
-        "btn_m2": "👤 2. Mening anketam",
+        "btn_m4": "👑 2. VIP status",
         "btn_m3": "❤️ 3. Kim menga layk bosdi",
-        "btn_m4": "👑 4. VIP status",
-        "btn_m5": "📖 5. Yordam A–Z",
+        "btn_m2": "👤 4. Mening anketam",
+        "btn_m5": "📖 5. Yordam",
         "btn_lang": "🌐 Язык / Til",
         "btn_admin": "👑 Admin-panel",
         "btn_mod": "🛡 Moderator paneli",
@@ -217,7 +256,44 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "refund_btn": "💸 Qaytarishni so‘rash",
         "refund_requested": "⏳ Qaytarish so‘rovi yuborildi. Admin bilan bog‘laning:",
         "btn_contact_admin": "👑 Adminga yozish",
-        "help_text": "📖 <b>Yordam A–Z:</b>\n• Lenta: ❤️ layk, 💌 super-layk, 👎 o‘tkazish, ↩️ orqaga (VIP), ⚠️ shikoyat.\n• Xavfsizlik: 12–17 va 18–35 alohida; video-tekshiruv ☑️ beradi.\n• Referal: 10 do‘st = 7 kun VIP.\n• Stars qaytarish: 48 soat ichida VIP menyusidan.",
+        "help_text": (
+            "📖 <b>Bot bo‘yicha to‘liq qo‘llanma</b>\n\n"
+            "<b>🏠 Asosiy menyu tugmalari:</b>\n\n"
+            "🔥 <b>1. Anketalarni ko‘rish</b>\n"
+            "└ Tanishuv lentasini ochadi.\n"
+            "└ Har bir anketa ostidagi tugmalar:\n"
+            "   ❤️ — layk bosish\n"
+            "   💌 — matnli super-layk (VIP uchun ovoz/video)\n"
+            "   👎 — o‘tkazib yuborish\n"
+            "   ↩️ — oldingi anketaga qaytish (VIP)\n"
+            "   ⚠️ — shikoyat yuborish\n"
+            "   🏠 — asosiy menyuga qaytish\n\n"
+            "👑 <b>2. VIP status</b>\n"
+            "└ Cheksiz imkoniyatlar va tariflar:\n"
+            "   • Kunlik cheksiz ko‘rishlar\n"
+            "   • «Kim menga layk bosdi» bo‘limiga kirish\n"
+            "   • Barcha 6 davlat bo‘ylab qidiruv\n"
+            "   • Ovozli va dumaloq video xabarlar 💌\n"
+            "   • Lentada yuqori o‘rin va 👑 / 💎 belgisi\n"
+            "   • Bepul VIP: <b>10 do‘st = 7 kun VIP</b>\n"
+            "   • Telegram Stars qaytarish 48 soat ichida\n\n"
+            "❤️ <b>3. Kim menga layk bosdi</b>\n"
+            "└ Sizga layk bosganlar ro‘yxatini Mini App orqali ochadi (VIP).\n\n"
+            "👤 <b>4. Mening anketam</b>\n"
+            "└ Profilingizni ko‘rish va tahrirlash:\n"
+            "   📸 <b>Rasm</b> — asosiy rasmni almashtirish\n"
+            "   📝 <b>O‘zim / Qiziqishlar</b> — matnni yangilash (400 belgigacha)\n"
+            "   📍 <b>Geolokatsiya</b> — shaharni GPS yoki qo‘lda yangilash\n"
+            "   ⏸ <b>Pauza / Faol</b> — anketani vaqtincha yashirish yoki yoqish\n"
+            "   🌍 <b>Qidiruv davlati</b> — mamlakat tanlash (VIP)\n\n"
+            "📖 <b>5. Yordam</b>\n"
+            "└ Barcha tugmalar va qoidalar bo‘yicha to‘liq yo‘riqnoma.\n\n"
+            "🌐 <b>Язык / Til</b>\n"
+            "└ Interfeys va avtotarjima tilini tanlash (RU, UZ, KZ, KG, TM, AZ).\n\n"
+            "<b>🛡 Xavfsizlik:</b>\n"
+            "• <b>12–17</b> va <b>18–35</b> yosh toifalari alohida ajratilgan.\n"
+            "• Jonli video-tekshiruv <b>☑️</b> belgisini beradi."
+        ),
         "banned_msg": "🚫 Akkauntingiz bloklangan.\nMuddat: <b>{until}</b>\nSabab: {reason}",
         "perm_banned": "umrbod",
         "nudge_msg": "👋 Salom! Lentada yaqiningizdagi yangi anketalar paydo bo‘ldi. Kirib ko‘ring!",
@@ -257,10 +333,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "reg_done": "🎉 Анкета дайын! Танысу лентасына қош келдіңіз.",
         "main_menu_title": "🏠 Басты мәзір:",
         "btn_m1": "🔥 1. Анкеталарды көру",
-        "btn_m2": "👤 2. Менің анкетам",
+        "btn_m4": "👑 2. VIP статус",
         "btn_m3": "❤️ 3. Маған кім лайк басты",
-        "btn_m4": "👑 4. VIP статус",
-        "btn_m5": "📖 5. Көмек A–Z",
+        "btn_m2": "👤 4. Менің анкетам",
+        "btn_m5": "📖 5. Көмек",
         "btn_lang": "🌐 Язык / Til",
         "btn_admin": "👑 Админ-панель",
         "btn_mod": "🛡 Модератор панелі",
@@ -312,7 +388,28 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "refund_btn": "💸 Қайтаруды сұрау",
         "refund_requested": "⏳ Сұрау жіберілді. Админге жазыңыз:",
         "btn_contact_admin": "👑 Админге жазу",
-        "help_text": "📖 <b>Көмек A–Z:</b>\n• 12–17 және 18–35 бөлек.\n• 10 дос = 7 күн VIP.\n• Stars қайтару: 48 сағат ішінде.",
+        "help_text": (
+            "📖 <b>Бот бойынша толық нұсқаулық</b>\n\n"
+            "<b>🏠 Басты мәзір батырмалары:</b>\n\n"
+            "🔥 <b>1. Анкеталарды көру</b>\n"
+            "└ Танысу лентасын ашады:\n"
+            "   ❤️ — лайк басу\n"
+            "   💌 — хабарламамен супер-лайк (VIP: дауыс/видео)\n"
+            "   👎 — өткізіп жіберу\n"
+            "   ↩️ — алдыңғы анкетаға оралу (VIP)\n"
+            "   ⚠️ — шағым жіберу\n"
+            "   🏠 — басты мәзірге шығу\n\n"
+            "👑 <b>2. VIP статус</b>\n"
+            "└ Шексіз көру, 6 ел, Mini App, 10 дос = 7 күн VIP, 48 сағ ішінде Stars қайтару.\n\n"
+            "❤️ <b>3. Маған кім лайк басты</b>\n"
+            "└ Сізге лайк басқандарды Mini App-та көрсетеді (VIP).\n\n"
+            "👤 <b>4. Менің анкетам</b>\n"
+            "└ Фото, өзім туралы (400 таңба), геолокация, үзіліс және VIP ел сүзгісі.\n\n"
+            "📖 <b>5. Көмек</b>\n"
+            "└ Барлық батырмалар мен ережелер.\n\n"
+            "🌐 <b>Язык / Til</b>\n"
+            "└ Тілді ауыстыру (RU, UZ, KZ, KG, TM, AZ)."
+        ),
         "banned_msg": "🚫 Аккаунт бұғатталған.\nМерзімі: <b>{until}</b>\nСебебі: {reason}",
         "perm_banned": "мәңгі",
         "nudge_msg": "👋 Сәлем! Лентада жаңа анкеталар пайда болды!",
@@ -352,10 +449,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "reg_done": "🎉 Анкета даяр!",
         "main_menu_title": "🏠 Башкы меню:",
         "btn_m1": "🔥 1. Анкеталарды көрүү",
-        "btn_m2": "👤 2. Менин анкетам",
+        "btn_m4": "👑 2. VIP статус",
         "btn_m3": "❤️ 3. Ким мага лайк басты",
-        "btn_m4": "👑 4. VIP статус",
-        "btn_m5": "📖 5. Жардам A–Z",
+        "btn_m2": "👤 4. Менин анкетам",
+        "btn_m5": "📖 5. Жардам",
         "btn_lang": "🌐 Язык / Til",
         "btn_admin": "👑 Админ-панель",
         "btn_mod": "🛡 Модератор панели",
@@ -407,7 +504,15 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "refund_btn": "💸 Кайтарууну суроо",
         "refund_requested": "⏳ Суроо жөнөтүлдү. Админге жазыңыз:",
         "btn_contact_admin": "👑 Админге жазуу",
-        "help_text": "📖 <b>Жардам A–Z:</b>\n• 12–17 жана 18–35 бөлөк.\n• 10 дос = 7 күн VIP.",
+        "help_text": (
+            "📖 <b>Бот боюнша толук жардам</b>\n\n"
+            "🔥 <b>1. Анкеталарды көрүү</b> — ❤️ лайк, 💌 супер-лайк, 👎 өткөрүү, ↩️ артка (VIP), ⚠️ даттануу.\n"
+            "👑 <b>2. VIP статус</b> — чексиз көрүү, 6 өлкө, Mini App, 10 дос = 7 күн VIP.\n"
+            "❤️ <b>3. Ким мага лайк басты</b> — Mini App тизмеси (VIP).\n"
+            "👤 <b>4. Менин анкетам</b> — сүрөт, өзүм жөнүндө (400 белги), гео, тыныгуу.\n"
+            "📖 <b>5. Жардам</b> — бардык баскычтар боюнча нускама.\n"
+            "🌐 <b>Язык / Til</b> — тилди өзгөртүү."
+        ),
         "banned_msg": "🚫 Аккаунт бөгөттөлдү.\nМөөнөтү: <b>{until}</b>\nСебеби: {reason}",
         "perm_banned": "түбөлүк",
         "nudge_msg": "👋 Салам! Лентада жаңы анкеталар пайда болду!",
@@ -447,10 +552,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "reg_done": "🎉 Anketa taýýar!",
         "main_menu_title": "🏠 Esasy menýu:",
         "btn_m1": "🔥 1. Anketalary gör",
-        "btn_m2": "👤 2. Meniň anketam",
+        "btn_m4": "👑 2. VIP status",
         "btn_m3": "❤️ 3. Kim maňa laýk basdy",
-        "btn_m4": "👑 4. VIP status",
-        "btn_m5": "📖 5. Kömek A–Z",
+        "btn_m2": "👤 4. Meniň anketam",
+        "btn_m5": "📖 5. Kömek",
         "btn_lang": "🌐 Язык / Til",
         "btn_admin": "👑 Admin-panel",
         "btn_mod": "🛡 Moderator paneli",
@@ -502,7 +607,15 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "refund_btn": "💸 Yzyna sora",
         "refund_requested": "⏳ Talap iberildi. Admine ýazyň:",
         "btn_contact_admin": "👑 Admine ýaz",
-        "help_text": "📖 <b>Kömek A–Z:</b>\n• 12–17 we 18–35 aýry.\n• 10 dost = 7 gün VIP.",
+        "help_text": (
+            "📖 <b>Bot boýunça doly gollanma</b>\n\n"
+            "🔥 <b>1. Anketalary gör</b> — ❤️ laýk, 💌 super-laýk, 👎 geçir, ↩️ yza (VIP), ⚠️ şikaýat.\n"
+            "👑 <b>2. VIP status</b> — çäksiz görüş, 6 ýurt, Mini App, 10 dost = 7 gün VIP.\n"
+            "❤️ <b>3. Kim maňa laýk basdy</b> — Mini App sanawy (VIP).\n"
+            "👤 <b>4. Meniň anketam</b> — surat, özüm hakda (400 harp), geo, arakesme.\n"
+            "📖 <b>5. Kömek</b> — ähli düwmeler boýunça düşündiriş.\n"
+            "🌐 <b>Язык / Til</b> — dil saýlamak."
+        ),
         "banned_msg": "🚫 Hasap bloklandy.\nMöhleti: <b>{until}</b>\nSebäbi: {reason}",
         "perm_banned": "hemişelik",
         "nudge_msg": "👋 Salam! Täze anketalar peýda boldy!",
@@ -542,10 +655,10 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "reg_done": "🎉 Anket hazırdır!",
         "main_menu_title": "🏠 Əsas menyu:",
         "btn_m1": "🔥 1. Anketlərə bax",
-        "btn_m2": "👤 2. Mənim anketim",
+        "btn_m4": "👑 2. VIP status",
         "btn_m3": "❤️ 3. Mənə kim layk atdı",
-        "btn_m4": "👑 4. VIP status",
-        "btn_m5": "📖 5. Kömək A–Z",
+        "btn_m2": "👤 4. Mənim anketim",
+        "btn_m5": "📖 5. Kömək",
         "btn_lang": "🌐 Язык / Til",
         "btn_admin": "👑 Admin paneli",
         "btn_mod": "🛡 Moderator paneli",
@@ -597,7 +710,15 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "refund_btn": "💸 Geri qaytarma istə",
         "refund_requested": "⏳ Sorğu göndərildi. Adminə yazın:",
         "btn_contact_admin": "👑 Adminə yaz",
-        "help_text": "📖 <b>Kömək A–Z:</b>\n• 12–17 və 18–35 ayrı.\n• 10 dost = 7 gün VIP.",
+        "help_text": (
+            "📖 <b>Bot üzrə tam bələdçi</b>\n\n"
+            "🔥 <b>1. Anketlərə bax</b> — ❤️ layk, 💌 super-layk, 👎 keç, ↩️ geri (VIP), ⚠️ şikayət.\n"
+            "👑 <b>2. VIP status</b> — limitsiz baxış, 6 ölkə, Mini App, 10 dost = 7 gün VIP.\n"
+            "❤️ <b>3. Mənə kim layk atdı</b> — Mini App siyahısı (VIP).\n"
+            "👤 <b>4. Mənim anketim</b> — şəkil, haqqımda (400 simvol), geo, fasilə.\n"
+            "📖 <b>5. Kömək</b> — bütün düymələr üzrə izah.\n"
+            "🌐 <b>Язык / Til</b> — dil seçimi."
+        ),
         "banned_msg": "🚫 Hesab bloklanıb.\nMüddət: <b>{until}</b>\nSəbəb: {reason}",
         "perm_banned": "ömürlük",
         "nudge_msg": "👋 Salam! Yeni anketlər əlavə olundu!",
