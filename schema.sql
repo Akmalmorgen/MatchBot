@@ -1,93 +1,92 @@
 CREATE TABLE IF NOT EXISTS users (
     user_id BIGINT PRIMARY KEY,
-    username VARCHAR(64),
-    role VARCHAR(16) NOT NULL DEFAULT 'user', -- 'user', 'moderator', 'admin'
-    lang VARCHAR(4) NOT NULL DEFAULT 'ru',    -- 'ru', 'uz', 'kz', 'kg', 'tm', 'az'
-    reg_step VARCHAR(32) NOT NULL DEFAULT 'lang_rules',
+    username TEXT,
+    role TEXT NOT NULL DEFAULT 'user',
+    lang TEXT NOT NULL DEFAULT 'ru',
     rules_accepted BOOLEAN NOT NULL DEFAULT FALSE,
-    name VARCHAR(64),
-    age SMALLINT,
-    gender VARCHAR(8),                        -- 'male', 'female'
-    target_gender VARCHAR(8),                 -- 'male', 'female', 'all'
+    reg_step TEXT NOT NULL DEFAULT 'lang',
+    name TEXT,
+    age INT,
+    gender TEXT,
+    target_gender TEXT DEFAULT 'ALL',
+    photo_id TEXT,
+    media_unique_id TEXT,
+    verify_video_id TEXT,
+    is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    verify_pending BOOLEAN NOT NULL DEFAULT FALSE,
     bio TEXT DEFAULT '',
     interests TEXT DEFAULT '',
-    photo_file_id TEXT,
-    photo_unique_id VARCHAR(128) UNIQUE,
-    verify_video_file_id TEXT,
-    verify_status VARCHAR(16) NOT NULL DEFAULT 'none', -- 'none', 'pending', 'approved', 'rejected'
-    is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    country_code TEXT,
+    country TEXT,
+    city TEXT,
+    geo_lat DOUBLE PRECISION,
+    geo_lon DOUBLE PRECISION,
     has_geo BOOLEAN NOT NULL DEFAULT FALSE,
-    latitude DOUBLE PRECISION,
-    longitude DOUBLE PRECISION,
-    country_code VARCHAR(4),                  -- 'RU', 'UZ', 'KZ', 'KG', 'TM', 'AZ'
-    city VARCHAR(128),
-    search_country VARCHAR(8) NOT NULL DEFAULT 'auto', -- 'auto', 'ALL', 'RU', 'UZ', 'KZ', 'KG', 'TM', 'AZ'
     is_active BOOLEAN NOT NULL DEFAULT FALSE,
-    is_paused BOOLEAN NOT NULL DEFAULT FALSE,
+    is_banned BOOLEAN NOT NULL DEFAULT FALSE,
+    banned_until TIMESTAMPTZ,
+    ban_reason TEXT,
+    reports_count INT NOT NULL DEFAULT 0,
+    ref_code TEXT UNIQUE,
+    referred_by BIGINT,
+    referrals_count INT NOT NULL DEFAULT 0,
     vip_until TIMESTAMPTZ,
     is_lifetime_vip BOOLEAN NOT NULL DEFAULT FALSE,
-    ref_code VARCHAR(8) UNIQUE,
-    referred_by BIGINT REFERENCES users(user_id) ON DELETE SET NULL,
-    ref_count_valid INTEGER NOT NULL DEFAULT 0,
-    ref_reward_step INTEGER NOT NULL DEFAULT 0,
-    daily_views_used INTEGER NOT NULL DEFAULT 0,
-    daily_views_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    vip_filter_country TEXT,
+    vip_filter_city TEXT,
+    daily_views INT NOT NULL DEFAULT 0,
+    daily_views_date DATE DEFAULT CURRENT_DATE,
     last_active_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     reminder_sent BOOLEAN NOT NULL DEFAULT FALSE,
-    banned_until TIMESTAMPTZ,
-    is_perm_banned BOOLEAN NOT NULL DEFAULT FALSE,
-    ban_reason TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS translations_cache (
-    source_text_hash VARCHAR(64) NOT NULL,
-    target_lang VARCHAR(4) NOT NULL,
+    source_hash TEXT NOT NULL,
+    target_lang TEXT NOT NULL,
     translated_text TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (source_text_hash, target_lang)
-);
-
-CREATE TABLE IF NOT EXISTS payments (
-    id SERIAL PRIMARY KEY,
-    user_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-    telegram_payment_charge_id VARCHAR(255) UNIQUE NOT NULL,
-    tariff VARCHAR(32) NOT NULL,
-    amount INTEGER NOT NULL,
-    days_granted INTEGER NOT NULL DEFAULT 0,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    refund_deadline TIMESTAMPTZ NOT NULL,
-    status VARCHAR(24) NOT NULL DEFAULT 'paid' -- 'paid', 'pending_refund', 'refunded'
+    PRIMARY KEY (source_hash, target_lang)
 );
 
 CREATE TABLE IF NOT EXISTS likes_views (
     id BIGSERIAL PRIMARY KEY,
     viewer_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     target_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-    action VARCHAR(16) NOT NULL,              -- 'view', 'skip', 'like', 'superlike', 'match'
+    action TEXT NOT NULL,
     message_text TEXT,
-    media_type VARCHAR(16),                   -- 'voice', 'video_note'
-    media_file_id TEXT,
+    voice_file_id TEXT,
+    video_note_file_id TEXT,
     is_seen_by_target BOOLEAN NOT NULL DEFAULT FALSE,
     viewed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (viewer_id, target_id)
+    UNIQUE(viewer_id, target_id)
 );
 
 CREATE TABLE IF NOT EXISTS reports (
-    id SERIAL PRIMARY KEY,
+    id BIGSERIAL PRIMARY KEY,
     reporter_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-    target_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
-    reason TEXT NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'pending', -- 'pending', 'resolved', 'dismissed'
+    reported_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    reason TEXT,
+    status TEXT NOT NULL DEFAULT 'pending',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (reporter_id, target_id)
+    UNIQUE(reporter_id, reported_id)
 );
 
-CREATE INDEX IF NOT EXISTS idx_users_feed ON users (is_active, is_paused, is_perm_banned, reg_step, gender, age, country_code, lang);
-CREATE INDEX IF NOT EXISTS idx_users_verify ON users (verify_status, created_at);
-CREATE INDEX IF NOT EXISTS idx_users_active ON users (last_active_at, reminder_sent);
-CREATE INDEX IF NOT EXISTS idx_users_ref ON users (referred_by, ref_count_valid);
-CREATE INDEX IF NOT EXISTS idx_likes_target ON likes_views (target_id, action, is_seen_by_target);
-CREATE INDEX IF NOT EXISTS idx_likes_viewer ON likes_views (viewer_id, viewed_at);
-CREATE INDEX IF NOT EXISTS idx_reports_status ON reports (status, target_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_payments_user ON payments (user_id, status, created_at);
+CREATE TABLE IF NOT EXISTS payments (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    telegram_payment_charge_id TEXT UNIQUE NOT NULL,
+    tariff TEXT NOT NULL,
+    days INT NOT NULL,
+    amount INT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'paid',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    refund_deadline TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_active_search
+    ON users(is_active, is_banned, age, gender, lang, country_code);
+CREATE INDEX IF NOT EXISTS idx_lv_target_action
+    ON likes_views(target_id, action, viewed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payments_user
+    ON payments(user_id, status, created_at DESC);

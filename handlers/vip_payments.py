@@ -51,7 +51,7 @@ async def show_referral_link(message: Message, bot: Bot) -> None:
     me = await bot.get_me()
     link = f"https://t.me/{me.username}?start={user.get('ref_code')}"
     await message.answer(
-        t(lang, "ref_info", link=link, count=user.get("ref_count_valid") or 0),
+        t(lang, "ref_info", link=link, count=user.get("referrals_count") or 0),
         reply_markup=vip_menu_kb(lang),
     )
 
@@ -81,7 +81,7 @@ async def send_vip_invoice(message: Message, bot: Bot) -> None:
         provider_token="",
         currency="XTR",
         prices=[LabeledPrice(label=title, amount=tariff["amount"])],
-        reply_markup=stars_pay_inline(f"⭐ {tariff['amount']} XTR"),
+        reply_markup=stars_pay_inline(lang, tariff["amount"]),
     )
 
 
@@ -100,14 +100,16 @@ async def process_successful_payment(message: Message) -> None:
     tariff = config.VIP_TARIFFS.get(tariff_key)
     if not tariff:
         return
-    await db.record_payment(
+    user = await db.apply_vip_payment(
         user_id=message.from_user.id,
         charge_id=sp.telegram_payment_charge_id,
         tariff=tariff_key,
         amount=sp.total_amount,
-        days_granted=tariff["days"],
+        days=tariff["days"],
+        lifetime=tariff["lifetime"],
     )
-    user = await db.grant_vip(message.from_user.id, days=tariff["days"], lifetime=tariff["lifetime"])
+    if not user:
+        raise RuntimeError("The paying user no longer exists")
     lang = (user or {}).get("lang") or "ru"
     await message.answer(t(lang, "vip_granted"), reply_markup=vip_menu_kb(lang))
 
@@ -131,7 +133,7 @@ async def show_refunds_menu(message: Message) -> None:
         rem_h = max(0, int((dl - now).total_seconds() // 3600))
         st_map = {"paid": "🟢 Оплачено", "pending_refund": "🟡 Ожидание возврата", "refunded": "🔴 Возвращено"}
         lines.append(f"#{p['id']} | {p['tariff']} | {p['amount']} ⭐ | {st_map.get(p['status'], p['status'])} | окно: {rem_h}ч")
-    await message.answer("\n".join(lines), reply_markup=refunds_kb(lang))
+    await message.answer("\n".join(lines), reply_markup=refunds_kb(lang, payments))
 
 
 @router.message(F.text.func(lambda txt: match_btn(txt, "refund_btn")))
