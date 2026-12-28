@@ -600,7 +600,10 @@ async def get_incoming_likes(user_id: int) -> list[asyncpg.Record]:
         WHERE lv.target_id = $1
           AND lv.action IN ('like', 'superlike', 'matched')
           AND lv.is_seen_by_target = FALSE
-          AND lv.viewed_at <= NOW() - INTERVAL '3 hours'
+          AND (
+              lv.action = 'superlike'
+              OR lv.viewed_at <= NOW() - INTERVAL '3 hours'
+          )
         ORDER BY lv.viewed_at DESC
         """,
         user_id,

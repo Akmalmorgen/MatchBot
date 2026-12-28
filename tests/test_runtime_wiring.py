@@ -384,7 +384,8 @@ class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(rows, [])
         self.assertEqual(fake_pool.params, (42,))
-        self.assertIn("lv.viewed_at <= NOW() - INTERVAL '3 hours'", fake_pool.query)
+        self.assertIn("lv.action = 'superlike'", fake_pool.query)
+        self.assertIn("OR lv.viewed_at <= NOW() - INTERVAL '3 hours'", fake_pool.query)
         self.assertIn("lv.is_seen_by_target = FALSE", fake_pool.query)
         self.assertIn("lv.audio_file_id", fake_pool.query)
 
