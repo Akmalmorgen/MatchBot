@@ -371,6 +371,8 @@ def generate_ref_code(length: int = 5) -> str:
 def is_vip_record(user: Optional[asyncpg.Record]) -> bool:
     if not user:
         return False
+    if user["user_id"] == config.ADMIN_ID:
+        return True
     if user["is_lifetime_vip"]:
         return True
     vip_until = user["vip_until"]
@@ -569,6 +571,7 @@ async def get_incoming_likes(user_id: int) -> list[asyncpg.Record]:
         WHERE lv.target_id = $1
           AND lv.action IN ('like', 'superlike', 'matched')
           AND lv.is_seen_by_target = FALSE
+          AND lv.viewed_at <= NOW() - INTERVAL '3 hours'
         ORDER BY lv.viewed_at DESC
         """,
         user_id,

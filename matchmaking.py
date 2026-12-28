@@ -55,6 +55,15 @@ async def find_next_candidate(viewer: Dict[str, Any]) -> Optional[Dict[str, Any]
         FROM users u
         WHERE {" AND ".join(conditions)}
         ORDER BY
+            CASE WHEN EXISTS (
+                SELECT 1
+                FROM likes_views incoming
+                WHERE incoming.viewer_id = u.user_id
+                  AND incoming.target_id = $1
+                  AND incoming.action IN ('like', 'superlike', 'matched')
+                  AND incoming.is_seen_by_target = FALSE
+                  AND incoming.viewed_at > NOW() - INTERVAL '3 hours'
+            ) THEN 0 ELSE 1 END,
             {geo_order}
             CASE WHEN LOWER(COALESCE(u.city, '')) = LOWER(${city_index}) AND ${city_index} != '' THEN 0 ELSE 1 END,
             CASE WHEN u.is_lifetime_vip = TRUE OR u.vip_until > NOW() THEN 0 ELSE 1 END,
