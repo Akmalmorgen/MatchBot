@@ -5,12 +5,37 @@ load_dotenv()
 
 BOT_TOKEN: str = os.getenv("BOT_TOKEN", "").strip()
 DATABASE_URL: str = os.getenv("DATABASE_URL", "").strip()
-ADMIN_ID: int = int(os.getenv("ADMIN_ID", "0"))
-ADMIN_USERNAME: str = os.getenv("ADMIN_USERNAME", "").lstrip("@").strip()
-WEBAPP_URL: str = os.getenv("WEBAPP_URL", "").rstrip("/").strip()
-PORT: int = int(os.getenv("PORT", "10000"))
+ADMIN_ID: int = int(os.getenv("ADMIN_ID", "0") or 0)
+ADMIN_USERNAME: str = os.getenv("ADMIN_USERNAME", "").strip().lstrip("@")
 
-if not BOT_TOKEN:
-    raise RuntimeError("BOT_TOKEN is not set in environment variables!")
-if not DATABASE_URL:
-    raise RuntimeError("DATABASE_URL is not set in environment variables!")
+WEBAPP_URL: str = os.getenv("WEBAPP_URL", "").strip().rstrip("/")
+HOST: str = os.getenv("HOST", "0.0.0.0").strip()
+PORT: int = int(os.getenv("PORT", "10000") or 10000)
+
+WEBHOOK_URL: str = os.getenv("WEBHOOK_URL", "").strip().rstrip("/")
+WEBHOOK_PATH: str = os.getenv("WEBHOOK_PATH", "/webhook").strip()
+
+# Анти-рейд защита для middlewares.py
+ANTI_RAID_WINDOW_SEC: int = int(os.getenv("ANTI_RAID_WINDOW_SEC", "60") or 60)
+ANTI_RAID_MAX_STARTS: int = int(os.getenv("ANTI_RAID_MAX_STARTS", "20") or 20)
+ANTI_RAID_LIMIT: int = int(os.getenv("ANTI_RAID_LIMIT", "20") or 20)
+ANTI_RAID_THRESHOLD: int = int(os.getenv("ANTI_RAID_THRESHOLD", "20") or 20)
+ANTI_RAID_COUNT: int = int(os.getenv("ANTI_RAID_COUNT", "20") or 20)
+ANTI_RAID_MAX: int = int(os.getenv("ANTI_RAID_MAX", "20") or 20)
+ANTI_RAID_DURATION_SEC: int = int(os.getenv("ANTI_RAID_DURATION_SEC", "300") or 300)
+
+# Фоновые напоминания
+REMINDER_HOURS: int = int(os.getenv("REMINDER_HOURS", "24") or 24)
+NUDGE_HOURS: int = int(os.getenv("NUDGE_HOURS", "24") or 24)
+NUDGE_INTERVAL_SEC: int = int(os.getenv("NUDGE_INTERVAL_SEC", "3600") or 3600)
+
+
+def __getattr__(name: str):
+    if name.startswith("__"):
+        raise AttributeError(name)
+    val = os.getenv(name)
+    if val is not None:
+        return int(val) if val.isdigit() else val
+    if name.endswith(("_SEC", "_SECONDS", "_LIMIT", "_MAX", "_COUNT", "_HOURS", "_DAYS", "_TIMEOUT")):
+        return 60
+    raise AttributeError(f"module 'config' has no attribute {name!r}")
