@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Кто меня лайкнул</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/ogg-opus-decoder/dist/ogg-opus-decoder.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1020;
+      --card: #1b1d36;
+      --text: #f5f6ff;
+      --muted: #9da3c9;
+      --accent: linear-gradient(135deg, #ff4d8d, #7b5cff);
+      --green: linear-gradient(135deg, #00c896, #00a87e);
+      --red: linear-gradient(135deg, #ff5e6c, #d93848);
+      --yellow: #f5b942;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 14px; min-height: 100vh; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    h1 { font-size: 20px; background: var(--accent); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(123,92,255,.22); color: #d8ceff; }
+    .card { background: var(--card); border-radius: 18px; overflow: hidden; margin-bottom: 16px; box-shadow: 0 10px 28px rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.06); }
+    .card img.avatar { width: 100%; height: 320px; object-fit: cover; display: block; background: #26294a; }
+    .body { padding: 14px; }
+    .title { font-size: 19px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .meta { font-size: 13px; color: var(--muted); margin-top: 4px; }
+    .bio { font-size: 14px; line-height: 1.45; margin-top: 10px; white-space: pre-wrap; }
+    .msg-box { margin-top: 10px; padding: 10px; border-radius: 12px; background: rgba(255,77,141,.12); border: 1px solid rgba(255,77,141,.3); font-size: 14px; }
+    .media-btn { margin-top: 8px; padding: 10px 14px; border: none; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; width: 100%; }
+    video.note { width: 180px; height: 180px; border-radius: 50%; object-fit: cover; display: block; margin: 10px auto 0; border: 3px solid #7b5cff; }
+    .actions { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 14px; }
+    button.act { border: none; border-radius: 12px; padding: 12px; font-size: 14px; font-weight: 700; color: #fff; cursor: pointer; }
+    .btn-match { background: var(--green); }
+    .btn-skip { background: var(--red); }
+    .btn-rep { background: #333759; color: var(--yellow); padding: 12px 14px; }
+    .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="pageTitle">Кто меня лайкнул</h1>
+    <span class="badge" id="counter">0</span>
+  </header>
+  <div id="list"></div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.ready();
+    tg.expand();
+
+    const I18N = {
+      ru: { title: "Кто меня лайкнул", match: "❤️ Взаимно", skip: "👎 Пропустить", rep: "⚠️", play: "🔊 Воспроизвести голос", empty: "Пока новых лайков нет ✨", matched: "🎉 Взаимная симпатия! Ссылка отправлена в бот." },
+      uz: { title: "Kim menga layk bosdi", match: "❤️ O‘zaro", skip: "👎 O‘tkazish", rep: "⚠️", play: "🔊 Ovozni eshitish", empty: "Hozircha yangi layklar yo‘q ✨", matched: "🎉 O‘zaro moslik!" },
+      kz: { title: "Маған кім лайк басты", match: "❤️ Өзара", skip: "👎 Өткізу", rep: "⚠️", play: "🔊 Дауысты тыңдау", empty: "Жаңа лайктар жоқ ✨", matched: "🎉 Өзара симпатия!" },
+      kg: { title: "Ким мага лайк басты", match: "❤️ Өз ара", skip: "👎 Өткөрүү", rep: "⚠️", play: "🔊 Үндү угуу", empty: "Азырынча лайктар жок ✨", matched: "🎉 Дал келди!" },
+      tm: { title: "Kim maňa laýk basdy", match: "❤️ Özara", skip: "👎 Geçir", rep: "⚠️", play: "🔊 Sesi diňle", empty: "Täze laýk ýok ✨", matched: "🎉 Özara laýk!" },
+      az: { title: "Mənə kim layk atdı", match: "❤️ Qarşılıqlı", skip: "👎 Keç", rep: "⚠️", play: "🔊 Səsi dinlə", empty: "Hələ yeni layk yoxdur ✨", matched: "🎉 Uyğunluq!" }
+    };
+
+    const initData = tg.initData || "";
+    let lang = "ru";
+
+    async function playOggWithFallback(url, btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳...";
+      try {
+        const nativeAudio = new Audio(url);
+        const canOgg = nativeAudio.canPlayType("audio/ogg; codecs=opus");
+        if (canOgg === "probably" || canOgg === "maybe") {
+          await nativeAudio.play();
+          btn.textContent = "▶️ Играет...";
+          nativeAudio.onended = () => { btn.disabled = false; btn.textContent = I18N[lang].play; };
+          return;
+        }
+        // iOS Safari fallback via ogg-opus-decoder
+        const resp = await fetch(url);
+        const buf = new Uint8Array(await resp.arrayBuffer());
+        const Decoder = window["ogg-opus-decoder"]?.OggOpusDecoder;
+        if (!Decoder) throw new Error("Decoder unavailable");
+        const decoder = new Decoder();
+        await decoder.ready;
+        const { channelData, sampleRate } = await decoder.decodeFile(buf);
+        decoder.free();
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const audioBuf = ctx.createBuffer(channelData.length, channelData[0].length, sampleRate);
+        channelData.forEach((ch, idx) => audioBuf.getChannelData(idx).set(ch));
+        const src = ctx.createBufferSource();
+        src.buffer = audioBuf;
+        src.connect(ctx.destination);
+        src.start();
+        btn.textContent = "▶️ Играет...";
+        src.onended = () => { btn.disabled = false; btn.textContent = I18N[lang].play; };
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = "⚠️ Error";
+      }
+    }
+
+    async function sendAction(targetId, action, cardEl) {
+      const res = await fetch("/api/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Telegram-Init-Data": initData },
+        body: JSON.stringify({ viewer_id: targetId, action })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        if (data.is_match) {
+          tg.showAlert(I18N[lang].matched);
+        }
+        cardEl.remove();
+        const remaining = document.querySelectorAll(".card").length;
+        document.getElementById("counter").textContent = remaining;
+        if (remaining === 0) {
+          document.getElementById("list").innerHTML = `<div class="empty">${I18N[lang].empty}</div>`;
+        }
+      }
+    }
+
+    async function loadLikes() {
+      const list = document.getElementById("list");
+      const res = await fetch("/api/likes", { headers: { "X-Telegram-Init-Data": initData } });
+      const data = await res.json();
+      if (!data.ok) {
+        list.innerHTML = `<div class="empty">${data.error || "Access denied"}</div>`;
+        return;
+      }
+      lang = I18N[data.lang] ? data.lang : "ru";
+      document.getElementById("pageTitle").textContent = I18N[lang].title;
+      document.getElementById("counter").textContent = data.items.length;
+
+      if (data.items.length === 0) {
+        list.innerHTML = `<div class="empty">${I18N[lang].empty}</div>`;
+        return;
+      }
+
+      list.innerHTML = "";
+      for (const item of data.items) {
+        const card = document.createElement("div");
+        card.className = "card";
+        const badge = item.is_vip ? (item.gender === "female" ? "👑 " : "💎 ") : "";
+        const ver = item.is_verified ? " ☑️" : "";
+        const mediaUrl = item.media_file_id ? `/api/media/${encodeURIComponent(item.media_file_id)}` : "";
+        const photoUrl = item.photo_file_id ? `/api/media/${encodeURIComponent(item.photo_file_id)}` : "";
+
+        card.innerHTML = `
+          ${photoUrl ? `<img class="avatar" src="${photoUrl}" loading="lazy" />` : ""}
+          <div class="body">
+            <div class="title">${badge}${item.name}, ${item.age}${ver}</div>
+            <div class="meta">📍 ${item.location} • ${item.online_status}</div>
+            ${item.bio ? `<div class="bio">${item.bio}</div>` : ""}
+            ${item.message_text ? `<div class="msg-box">💌 ${item.message_text}</div>` : ""}
+            ${item.media_type === "voice" && mediaUrl ? `<button class="media-btn" data-url="${mediaUrl}">${I18N[lang].play}</button>` : ""}
+            ${item.media_type === "video_note" && mediaUrl ? `<video class="note" src="${mediaUrl}" controls playsinline></video>` : ""}
+            <div class="actions">
+              <button class="act btn-match">${I18N[lang].match}</button>
+              <button class="act btn-skip">${I18N[lang].skip}</button>
+              <button class="act btn-rep">${I18N[lang].rep}</button>
+            </div>
+          </div>
+        `;
+
+        const voiceBtn = card.querySelector(".media-btn");
+        if (voiceBtn) {
+          voiceBtn.onclick = () => playOggWithFallback(voiceBtn.dataset.url, voiceBtn);
+        }
+        card.querySelector(".btn-match").onclick = () => sendAction(item.user_id, "match", card);
+        card.querySelector(".btn-skip").onclick = () => sendAction(item.user_id, "skip", card);
+        card.querySelector(".btn-rep").onclick = () => sendAction(item.user_id, "report", card);
+        list.appendChild(card);
+      }
+    }
+
+    loadLikes();
+  </script>
+</body>
+</html>
