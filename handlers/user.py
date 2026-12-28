@@ -1,6 +1,6 @@
 import html
-import socket
-from datetime import datetime, timezone, date
+import logging
+from datetime import datetime, timezone
 from typing import Optional, Tuple
 import aiohttp
 from aiogram import Router, F
@@ -11,474 +11,195 @@ from aiogram.types import Message, ReplyKeyboardRemove
 
 import config
 import db
-import matchmaking
-from locales import t, LANG_NAMES, COUNTRY_LABELS, match_btn, country_label, translate_text
 import keyboards as kb
+from locales import (
+    t,
+    match_btn,
+    LANG_NAMES,
+    COUNTRY_LABELS,
+    country_label,
+    translate_text,
+)
 
 router = Router()
 
-COUNTRY_NAMES_MAP = {
-    "узбекистан": ("UZ", "Узбекистан"),
-    "uzbekistan": ("UZ", "Узбекистан"),
-    "o'zbekiston": ("UZ", "Узбекистан"),
-    "россия": ("RU", "Россия"),
-    "russia": ("RU", "Россия"),
-    "казахстан": ("KZ", "Казахстан"),
-    "kazakhstan": ("KZ", "Казахстан"),
-    "кыргызстан": ("KG", "Кыргызстан"),
-    "kyrgyzstan": ("KG", "Кыргызстан"),
-    "туркменистан": ("TM", "Туркменистан"),
-    "turkmenistan": ("TM", "Туркменистан"),
-    "азербайджан": ("AZ", "Азербайджан"),
-    "azerbaijan": ("AZ", "Азербайджан"),
+DAILY_FREE_VIEWS = 30
+
+CITY_TO_COUNTRY = {
+    "ташкент": "UZ", "tashkent": "UZ", "янгиюль": "UZ", "yangiyul": "UZ",
+    "самарканд": "UZ", "samarkand": "UZ", "бухара": "UZ", "bukhara": "UZ",
+    "андижан": "UZ", "фергана": "UZ", "наманган": "UZ", "нукус": "UZ",
+    "москва": "RU", "moscow": "RU", "санкт-петербург": "RU", "питер": "RU",
+    "казань": "RU", "екатеринбург": "RU", "новосибирск": "RU", "краснодар": "RU",
+    "алматы": "KZ", "almaty": "KZ", "астана": "KZ", "astana": "KZ", "шымкент": "KZ",
+    "бишкек": "KG", "bishkek": "KG", "ош": "KG",
+    "ашхабад": "TM", "ashgabat": "TM",
+    "баку": "AZ", "baku": "AZ", "гянджа": "AZ",
 }
 
-CITY_COUNTRY_HINTS = {
-    "янгиюль": ("UZ", "Узбекистан"),
-    "yangiyul": ("UZ", "Узбекистан"),
-    "yangiyo'l": ("UZ", "Узбекистан"),
-    "ташкент": ("UZ", "Узбекистан"),
-    "tashkent": ("UZ", "Узбекистан"),
-    "toshkent": ("UZ", "Узбекистан"),
-    "ангрен": ("UZ", "Узбекистан"),
-    "чирчик": ("UZ", "Узбекистан"),
-    "самарканд": ("UZ", "Узбекистан"),
-    "бухара": ("UZ", "Узбекистан"),
-    "фергана": ("UZ", "Узбекистан"),
-    "андижан": ("UZ", "Узбекистан"),
-    "наманган": ("UZ", "Узбекистан"),
-    "нукус": ("UZ", "Узбекистан"),
-    "алматы": ("KZ", "Казахстан"),
-    "астана": ("KZ", "Казахстан"),
-    "шымкент": ("KZ", "Казахстан"),
-    "бишкек": ("KG", "Кыргызстан"),
-    "ош": ("KG", "Кыргызстан"),
-    "ашхабад": ("TM", "Туркменистан"),
-    "баку": ("AZ", "Азербайджан"),
-    "москва": ("RU", "Россия"),
-    "санкт-петербург": ("RU", "Россия"),
-}
+
+class RegFSM(StatesGroup):
+    lang = State()
+    rules = State()
+    name = State()
+    age = State()
+    gender = State()
+    target_gender = State()
+    photo = State()
+    verify_video = State()
+    bio = State()
+    geo = State()
+    username_check = State()
+
+
+class FeedFSM(StatesGroup):
+    browsing = State()
+    superlike_msg = State()
+    report_reason = State()
 
 
 class EditProfileFSM(StatesGroup):
+    menu = State()
     photo = State()
     bio = State()
     geo = State()
     vip_country = State()
+    change_lang = State()
 
 
-class FeedFSM(StatesGroup):
-    superlike = State()
-    report = State()
-
-
-def parse_manual_location(raw_text: str) -> Tuple[str, str, str]:
-    parts = [p.strip() for p in raw_text.split(",") if p.strip()]
-    cc, c_name, city = "UZ", "Узбекистан", raw_text.strip()[:60]
-    city_parts = []
-    for p in parts:
-        low = p.lower()
-        if low in COUNTRY_NAMES_MAP:
-            cc, c_name = COUNTRY_NAMES_MAP[low]
-        else:
-            if low in CITY_COUNTRY_HINTS:
-                cc, c_name = CITY_COUNTRY_HINTS[low]
-            city_parts.append(p)
-    if city_parts:
-        city = ", ".join(city_parts)[:60]
-    return cc, c_name, city
-
-
-async def reverse_geocode(lat: float, lon: float) -> Optional[Tuple[str, str, str]]:
-    """
-    Быстрое определение (country_code, country_name, city_name) через BigDataCloud
-    с резервом через OpenStreetMap Nominatim (таймаут 4 сек, IPv4).
-    """
-    connector = aiohttp.TCPConnector(family=socket.AF_INET)
-    timeout = aiohttp.ClientTimeout(total=4)
-    try:
-        async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
-            bdc_url = "https://api.bigdatacloud.net/data/reverse-geocode-client"
-            bdc_params = {"latitude": str(lat), "longitude": str(lon), "localityLanguage": "ru"}
-            async with session.get(bdc_url, params=bdc_params) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    cc = (data.get("countryCode") or "").upper()
-                    if cc in ("RU", "UZ", "KZ", "KG", "TM", "AZ"):
-                        country_ru = COUNTRY_LABELS[cc]["ru"].split(" ", 1)[-1]
-                        city = (data.get("city") or data.get("locality") or data.get("principalSubdivision") or "").strip()
-                        return cc, country_ru, city
-
-            nom_url = "https://nominatim.openstreetmap.org/reverse"
-            nom_params = {"lat": str(lat), "lon": str(lon), "format": "jsonv2", "accept-language": "ru"}
-            headers = {"User-Agent": "MatchBotTelegram/1.0"}
-            async with session.get(nom_url, params=nom_params, headers=headers) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    addr = data.get("address", {})
-                    cc = (addr.get("country_code") or "").upper()
-                    if cc in ("RU", "UZ", "KZ", "KG", "TM", "AZ"):
-                        country_ru = COUNTRY_LABELS[cc]["ru"].split(" ", 1)[-1]
-                        city = (
-                            addr.get("city")
-                            or addr.get("town")
-                            or addr.get("village")
-                            or addr.get("county")
-                            or addr.get("state")
-                            or ""
-                        ).strip()
-                        return cc, country_ru, city
-    except Exception:
-        return None
+def detect_country_by_city(city: str) -> Optional[str]:
+    low = city.strip().lower()
+    for key, code in CITY_TO_COUNTRY.items():
+        if key in low:
+            return code
     return None
 
 
-def online_status_str(user_row, viewer_lang: str) -> str:
-    last_act = user_row["last_active_at"]
-    if not last_act:
-        return t(viewer_lang, "online_recent")
-    diff = datetime.now(timezone.utc) - last_act
-    if diff.total_seconds() <= 900:
-        return t(viewer_lang, "online_now")
-    if diff.total_seconds() <= 86400:
-        return t(viewer_lang, "online_today")
-    return t(viewer_lang, "online_recent")
+async def reverse_geocode(lat: float, lon: float) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    url = f"https://nominatim.openstreetmap.org/reverse?format=json&lat={lat}&lon={lon}&accept-language=ru"
+    headers = {"User-Agent": "MatchBotTelegram/1.0"}
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=6)) as resp:
+                if resp.status != 200:
+                    return None, None, None
+                data = await resp.json()
+                addr = data.get("address", {})
+                cc = (addr.get("country_code") or "").upper() or None
+                country = addr.get("country")
+                city = (
+                    addr.get("city")
+                    or addr.get("town")
+                    or addr.get("village")
+                    or addr.get("municipality")
+                    or addr.get("state")
+                )
+                return cc, country, city
+    except Exception as e:
+        logging.warning("Reverse geocode error: %s", e)
+        return None, None, None
 
 
-async def format_profile_card(candidate, viewer_lang: str, is_own: bool = False) -> str:
-    is_vip = db.is_vip_record(candidate)
-    badge = ""
-    if is_vip:
-        badge = "👑 " if candidate["gender"] == "F" else "💎 "
-    verified = " ☑️" if candidate["is_verified"] else ""
-    name = html.escape(candidate["name"] or "")
-    age = candidate["age"]
+def format_online_status(user, lang: str) -> str:
+    last_active = user["last_active_at"]
+    if not last_active:
+        return t(lang, "online_recent")
+    diff = (datetime.now(timezone.utc) - last_active).total_seconds()
+    if diff <= 300:
+        return t(lang, "online_now")
+    if diff <= 86400:
+        return t(lang, "online_today")
+    return t(lang, "online_recent")
 
-    src_lang = candidate["lang"] or "ru"
-    raw_bio = (candidate["bio"] or "").strip()
 
-    if not is_own and src_lang != viewer_lang and raw_bio:
-        bio_txt = await translate_text(raw_bio, src_lang, viewer_lang)
-    else:
-        bio_txt = raw_bio
+def format_profile_caption(
+    viewer_lang: str,
+    target,
+    show_status: bool = True,
+    translated_bio: Optional[str] = None,
+) -> str:
+    badges = []
+    if target["is_verified"]:
+        badges.append("☑️")
+    if db.is_vip_record(target):
+        badges.append("👑" if target["gender"] == "F" else "💎")
+    badge_str = (" " + "".join(badges)) if badges else ""
 
-    if candidate["has_geo"] and (candidate["country"] or candidate["city"]):
-        c_label = country_label(candidate["country_code"], viewer_lang) if candidate["country_code"] else (candidate["country"] or "")
-        city_txt = candidate["city"] or ""
-        if city_txt and not is_own and src_lang != viewer_lang:
-            city_txt = await translate_text(city_txt, src_lang, viewer_lang)
-        loc = f"📍 {html.escape(c_label)}" + (f", {html.escape(city_txt)}" if city_txt else "")
-    else:
-        loc = "📍 Неизвестно" if viewer_lang == "ru" else "📍 Unknown"
+    name = html.escape(target["name"] or "Без имени")
+    age = target["age"] or ""
+    lines = [f"<b>{name}, {age}</b>{badge_str}"]
 
-    lines = [f"<b>{badge}{name}, {age}{verified}</b>", loc]
-    if bio_txt:
-        lines.append(f"\n{html.escape(bio_txt)}")
-    lines.append(f"\n{online_status_str(candidate, viewer_lang)}")
+    loc_parts = []
+    if target["country_code"]:
+        loc_parts.append(country_label(target["country_code"], viewer_lang))
+    if target["city"]:
+        loc_parts.append(html.escape(target["city"]))
+    if loc_parts:
+        lines.append("📍 " + ", ".join(loc_parts))
+
+    bio_text = translated_bio if translated_bio is not None else (target["bio"] or "")
+    if bio_text.strip():
+        lines.append(f"\n{html.escape(bio_text.strip())}")
+
+    if show_status:
+        lines.append(f"\n{format_online_status(target, viewer_lang)}")
+
     return "\n".join(lines)
 
 
-async def send_main_menu(message: Message, user) -> None:
-    lang = user["lang"]
-    await message.answer(
-        t(lang, "main_menu_title"),
-        reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
-    )
-
-
-async def continue_onboarding(message: Message, user) -> None:
-    lang = user["lang"]
+async def send_reg_step(message: Message, state: FSMContext, user) -> None:
+    lang = user["lang"] or "ru"
     step = user["reg_step"]
+
     if step == "lang":
-        await message.answer(t("ru", "choose_lang"), reply_markup=kb.lang_kb())
+        await state.set_state(RegFSM.lang)
+        await message.answer(t(lang, "choose_lang"), reply_markup=kb.lang_kb())
     elif step == "rules":
-        await message.answer(t(lang, "rules_text"), parse_mode="HTML", reply_markup=kb.rules_kb(lang))
+        await state.set_state(RegFSM.rules)
+        await message.answer(t(lang, "rules_text"), reply_markup=kb.rules_kb(lang))
     elif step == "name":
+        await state.set_state(RegFSM.name)
         await message.answer(t(lang, "ask_name"), reply_markup=ReplyKeyboardRemove())
     elif step == "age":
+        await state.set_state(RegFSM.age)
         await message.answer(t(lang, "ask_age"), reply_markup=ReplyKeyboardRemove())
     elif step == "gender":
+        await state.set_state(RegFSM.gender)
         await message.answer(t(lang, "ask_gender"), reply_markup=kb.gender_kb(lang))
     elif step == "target_gender":
+        await state.set_state(RegFSM.target_gender)
         await message.answer(t(lang, "ask_target_gender"), reply_markup=kb.target_gender_kb(lang))
     elif step == "photo":
+        await state.set_state(RegFSM.photo)
         await message.answer(t(lang, "ask_photo"), reply_markup=ReplyKeyboardRemove())
     elif step == "verify_video":
-        await message.answer(t(lang, "ask_verify_video"), parse_mode="HTML", reply_markup=ReplyKeyboardRemove())
-    elif step in ("bio", "interests"):
+        await state.set_state(RegFSM.verify_video)
+        await message.answer(t(lang, "ask_verify_video"), reply_markup=ReplyKeyboardRemove())
+    elif step == "bio":
+        await state.set_state(RegFSM.bio)
         await message.answer(t(lang, "ask_bio"), reply_markup=kb.skip_kb(lang))
     elif step == "geo":
+        await state.set_state(RegFSM.geo)
         await message.answer(t(lang, "ask_geo"), reply_markup=kb.geo_kb(lang))
-    elif step == "username":
-        await message.answer(t(lang, "username_missing"), parse_mode="HTML", reply_markup=kb.check_username_kb(lang))
-    else:
-        await send_main_menu(message, user)
+    elif step == "username_check":
+        await finalize_registration(message, state, user)
 
 
-@router.message(CommandStart())
-async def cmd_start(message: Message, state: FSMContext) -> None:
-    await state.clear()
-    parts = (message.text or "").split(maxsplit=1)
-    ref_arg = parts[1].strip() if len(parts) > 1 else None
-    user = await db.ensure_user(message.from_user.id, message.from_user.username, ref_arg)
-    if user["reg_step"] != "completed":
-        await continue_onboarding(message, user)
-    else:
-        await send_main_menu(message, user)
-
-
-# --- Смена языка в любой момент ---
-@router.message(F.text.in_(list(LANG_NAMES.values())))
-async def select_language(message: Message, state: FSMContext) -> None:
-    chosen = "ru"
-    for code, label in LANG_NAMES.items():
-        if message.text.strip() == label:
-            chosen = code
-            break
-    user = await db.ensure_user(message.from_user.id, message.from_user.username)
-    next_step = "rules" if user["reg_step"] == "lang" else user["reg_step"]
-    await db.update_user(user["user_id"], lang=chosen, reg_step=next_step)
-    user = await db.get_user(user["user_id"])
-    if user["reg_step"] != "completed":
-        await continue_onboarding(message, user)
-    else:
-        await send_main_menu(message, user)
-
-
-@router.message(F.func(lambda m: m.text and match_btn(m.text, "btn_lang")))
-async def open_lang_menu(message: Message, state: FSMContext) -> None:
-    await state.clear()
-    await message.answer(t("ru", "choose_lang"), reply_markup=kb.lang_kb())
-
-
-# --- Редактирование профиля ---
-@router.message(EditProfileFSM.photo)
-async def edit_photo_step(message: Message, state: FSMContext) -> None:
-    user = await db.get_user(message.from_user.id)
-    lang = user["lang"]
-    if message.text and match_btn(message.text, "btn_cancel"):
-        await state.clear()
-        return await open_my_profile(message)
-    if not message.photo:
-        return await message.answer(t(lang, "ask_photo"), reply_markup=kb.cancel_kb(lang))
-    photo = message.photo[-1]
-    if not await db.is_media_unique(photo.file_unique_id, user["user_id"]):
-        return await message.answer(t(lang, "photo_duplicate"), reply_markup=kb.cancel_kb(lang))
-    await db.update_user(user["user_id"], photo_id=photo.file_id, media_unique_id=photo.file_unique_id)
-    await state.clear()
-    await open_my_profile(message)
-
-
-@router.message(EditProfileFSM.bio)
-async def edit_bio_step(message: Message, state: FSMContext) -> None:
-    user = await db.get_user(message.from_user.id)
-    lang = user["lang"]
-    if message.text and match_btn(message.text, "btn_cancel"):
-        await state.clear()
-        return await open_my_profile(message)
-    if not message.text:
-        return await message.answer(t(lang, "ask_bio"), reply_markup=kb.skip_cancel_kb(lang))
-    if match_btn(message.text, "btn_skip"):
-        await db.update_user(user["user_id"], bio="", interests="")
-        await state.clear()
-        return await open_my_profile(message)
-    txt = message.text.strip()
-    if len(txt) > 400:
-        return await message.answer(t(lang, "bio_too_long", count=len(txt)), reply_markup=kb.skip_cancel_kb(lang))
-    await db.update_user(user["user_id"], bio=txt, interests="")
-    await state.clear()
-    await open_my_profile(message)
-
-
-@router.message(EditProfileFSM.geo)
-async def edit_geo_step(message: Message, state: FSMContext) -> None:
-    user = await db.get_user(message.from_user.id)
-    lang = user["lang"]
-    if message.text and match_btn(message.text, "btn_cancel"):
-        await state.clear()
-        return await open_my_profile(message)
-    if message.text and match_btn(message.text, "btn_skip"):
-        await db.update_user(user["user_id"], has_geo=False, country_code=None, country=None, city=None)
-        await state.clear()
-        await message.answer(t(lang, "geo_updated"))
-        return await open_my_profile(message)
-    if message.location:
-        geo = await reverse_geocode(message.location.latitude, message.location.longitude)
-        if not geo:
-            return await message.answer(t(lang, "geo_failed"), reply_markup=kb.skip_cancel_kb(lang))
-        cc, country_name, city_name = geo
-        await db.update_user(user["user_id"], has_geo=True, country_code=cc, country=country_name, city=city_name)
-        await state.clear()
-        await message.answer(t(lang, "geo_updated"))
-        return await open_my_profile(message)
-    if message.text:
-        cc, c_name, city_manual = parse_manual_location(message.text)
-        await db.update_user(user["user_id"], has_geo=True, country_code=cc, country=c_name, city=city_manual)
-        await state.clear()
-        await message.answer(t(lang, "geo_updated"))
-        return await open_my_profile(message)
-
-
-@router.message(EditProfileFSM.vip_country)
-async def edit_vip_country_step(message: Message, state: FSMContext) -> None:
-    user = await db.get_user(message.from_user.id)
-    lang = user["lang"]
-    if message.text and match_btn(message.text, "btn_cancel"):
-        await state.clear()
-        return await open_my_profile(message)
-    selected_code = None
-    for code in ("RU", "UZ", "KZ", "KG", "TM", "AZ", "ALL"):
-        if message.text and message.text.strip() == country_label(code, lang):
-            selected_code = code
-            break
-    if not selected_code:
-        return await message.answer(t(lang, "btn_vip_country"), reply_markup=kb.vip_countries_kb(lang))
-    await db.update_user(user["user_id"], vip_filter_country=selected_code)
-    await state.clear()
-    await open_my_profile(message)
-
-
-# --- Пошаговый онбординг, сохраняемый в Neon ---
-@router.message(F.func(lambda m: m.from_user is not None))
-async def check_onboarding_gate(message: Message, state: FSMContext, db_user=None):
-    user = db_user or await db.get_user(message.from_user.id)
-    if not user:
-        user = await db.ensure_user(message.from_user.id, message.from_user.username)
-    if user["reg_step"] == "completed":
-        if not message.from_user.username:
-            await message.answer(
-                t(user["lang"], "username_missing"),
-                parse_mode="HTML",
-                reply_markup=kb.check_username_kb(user["lang"]),
-            )
-            return
-        return await handle_main_commands(message, state, user)
-
-    lang = user["lang"]
-    step = user["reg_step"]
-
-    if step == "lang":
-        return await message.answer(t("ru", "choose_lang"), reply_markup=kb.lang_kb())
-
-    if step == "rules":
-        if message.text and match_btn(message.text, "btn_accept_rules"):
-            await db.update_user(user["user_id"], rules_accepted=True, reg_step="name")
-            return await message.answer(t(lang, "ask_name"), reply_markup=ReplyKeyboardRemove())
-        return await message.answer(t(lang, "rules_text"), parse_mode="HTML", reply_markup=kb.rules_kb(lang))
-
-    if step == "name":
-        if not message.text or not (2 <= len(message.text.strip()) <= 30):
-            return await message.answer(t(lang, "ask_name"), reply_markup=ReplyKeyboardRemove())
-        await db.update_user(user["user_id"], name=message.text.strip(), reg_step="age")
-        return await message.answer(t(lang, "ask_age"), reply_markup=ReplyKeyboardRemove())
-
-    if step == "age":
-        if not message.text or not message.text.strip().isdigit():
-            return await message.answer(t(lang, "bad_age"), reply_markup=ReplyKeyboardRemove())
-        age = int(message.text.strip())
-        if not (12 <= age <= 35):
-            return await message.answer(t(lang, "bad_age"), reply_markup=ReplyKeyboardRemove())
-        await db.update_user(user["user_id"], age=age, reg_step="gender")
-        return await message.answer(t(lang, "ask_gender"), reply_markup=kb.gender_kb(lang))
-
-    if step == "gender":
-        if message.text and match_btn(message.text, "btn_male"):
-            g = "M"
-        elif message.text and match_btn(message.text, "btn_female"):
-            g = "F"
-        else:
-            return await message.answer(t(lang, "ask_gender"), reply_markup=kb.gender_kb(lang))
-        await db.update_user(user["user_id"], gender=g, reg_step="target_gender")
-        return await message.answer(t(lang, "ask_target_gender"), reply_markup=kb.target_gender_kb(lang))
-
-    if step == "target_gender":
-        if message.text and match_btn(message.text, "btn_target_male"):
-            tg = "M"
-        elif message.text and match_btn(message.text, "btn_target_female"):
-            tg = "F"
-        elif message.text and match_btn(message.text, "btn_target_all"):
-            tg = "ALL"
-        else:
-            return await message.answer(t(lang, "ask_target_gender"), reply_markup=kb.target_gender_kb(lang))
-        await db.update_user(user["user_id"], target_gender=tg, reg_step="photo")
-        return await message.answer(t(lang, "ask_photo"), reply_markup=ReplyKeyboardRemove())
-
-    if step == "photo":
-        if not message.photo:
-            return await message.answer(t(lang, "ask_photo"), reply_markup=ReplyKeyboardRemove())
-        photo = message.photo[-1]
-        if not await db.is_media_unique(photo.file_unique_id, user["user_id"]):
-            return await message.answer(t(lang, "photo_duplicate"), reply_markup=ReplyKeyboardRemove())
-        await db.update_user(
-            user["user_id"],
-            photo_id=photo.file_id,
-            media_unique_id=photo.file_unique_id,
-            reg_step="verify_video",
-        )
-        return await message.answer(t(lang, "ask_verify_video"), parse_mode="HTML", reply_markup=ReplyKeyboardRemove())
-
-    if step == "verify_video":
-        if not message.video_note or message.forward_origin is not None:
-            return await message.answer(t(lang, "bad_verify_video"), parse_mode="HTML", reply_markup=ReplyKeyboardRemove())
-        await db.update_user(
-            user["user_id"],
-            verify_video_id=message.video_note.file_id,
-            verify_pending=True,
-            reg_step="bio",
-        )
-        await message.answer(t(lang, "verify_queued"))
-        return await message.answer(t(lang, "ask_bio"), reply_markup=kb.skip_kb(lang))
-
-    if step in ("bio", "interests"):
-        if not message.text:
-            return await message.answer(t(lang, "ask_bio"), reply_markup=kb.skip_kb(lang))
-        if match_btn(message.text, "btn_skip"):
-            bio_val = ""
-        else:
-            txt = message.text.strip()
-            if len(txt) > 400:
-                return await message.answer(t(lang, "bio_too_long", count=len(txt)), reply_markup=kb.skip_kb(lang))
-            bio_val = txt
-        await db.update_user(user["user_id"], bio=bio_val, interests="", reg_step="geo")
-        return await message.answer(t(lang, "ask_geo"), reply_markup=kb.geo_kb(lang))
-
-    if step == "geo":
-        if message.text and match_btn(message.text, "btn_skip"):
-            await db.update_user(user["user_id"], has_geo=False, country_code=None, country=None, city=None, reg_step="username")
-        elif message.location:
-            geo = await reverse_geocode(message.location.latitude, message.location.longitude)
-            if not geo:
-                return await message.answer(t(lang, "geo_failed"), reply_markup=kb.skip_kb(lang))
-            cc, c_name, city_name = geo
-            await db.update_user(
-                user["user_id"], has_geo=True, country_code=cc, country=c_name, city=city_name, reg_step="username"
-            )
-        elif message.text:
-            cc, c_name, city_manual = parse_manual_location(message.text)
-            await db.update_user(
-                user["user_id"], has_geo=True, country_code=cc, country=c_name, city=city_manual, reg_step="username"
-            )
-        else:
-            return await message.answer(t(lang, "ask_geo"), reply_markup=kb.geo_kb(lang))
-
-        user = await db.get_user(user["user_id"])
-        if not message.from_user.username:
-            return await message.answer(
-                t(lang, "username_missing"), parse_mode="HTML", reply_markup=kb.check_username_kb(lang)
-            )
-        await finish_registration(message, user)
+async def finalize_registration(message: Message, state: FSMContext, user) -> None:
+    lang = user["lang"] or "ru"
+    uname = message.from_user.username
+    if not uname:
+        await db.update_user(user["user_id"], reg_step="username_check")
+        await state.set_state(RegFSM.username_check)
+        await message.answer(t(lang, "username_missing"), reply_markup=kb.check_username_kb(lang))
         return
 
-    if step == "username":
-        if not message.from_user.username:
-            return await message.answer(
-                t(lang, "username_missing"), parse_mode="HTML", reply_markup=kb.check_username_kb(lang)
-            )
-        await finish_registration(message, user)
-
-
-async def finish_registration(message: Message, user) -> None:
-    await db.update_user(user["user_id"], reg_step="completed", is_active=True, username=message.from_user.username)
+    await db.update_user(
+        user["user_id"],
+        username=uname,
+        reg_step="completed",
+        is_active=True,
+    )
     reward = await db.process_referral_completion(user["user_id"])
     if reward:
         try:
@@ -488,170 +209,654 @@ async def finish_registration(message: Message, user) -> None:
             )
         except Exception:
             pass
-    user = await db.get_user(user["user_id"])
-    await message.answer(t(user["lang"], "reg_done"))
-    await send_main_menu(message, user)
 
-
-# --- Основные разделы, Лента, Мой профиль, Помощь ---
-async def open_my_profile(message: Message) -> None:
-    user = await db.get_user(message.from_user.id)
-    lang = user["lang"]
-    card = await format_profile_card(user, lang, is_own=True)
-    status_line = "\n▶️ Активна" if user["is_active"] else "\n⏸ На паузе"
-    await message.answer_photo(
-        photo=user["photo_id"],
-        caption=card + status_line,
-        parse_mode="HTML",
-        reply_markup=kb.profile_edit_kb(lang, db.is_vip_record(user)),
+    await state.clear()
+    updated = await db.get_user(user["user_id"])
+    await message.answer(t(lang, "reg_done"))
+    await message.answer(
+        t(lang, "main_menu_title"),
+        reply_markup=kb.main_menu_kb(lang, updated["user_id"], updated["role"]),
     )
 
 
-async def show_next_feed_card(message: Message, state: FSMContext, user) -> None:
-    lang = user["lang"]
+async def open_my_profile(message: Message) -> None:
+    user = await db.get_user(message.from_user.id)
+    if not user:
+        return
+    lang = user["lang"] or "ru"
     is_vip = db.is_vip_record(user)
+    caption = format_profile_caption(lang, user, show_status=True)
+    if not user["is_active"]:
+        caption += f"\n\n{t(lang, 'profile_paused')}"
 
-    today = date.today()
-    views_today = user["daily_views"] if user["daily_views_date"] == today else 0
+    if user["photo_id"]:
+        await message.answer_photo(
+            user["photo_id"],
+            caption=caption,
+            reply_markup=kb.profile_kb(lang, is_vip),
+        )
+    else:
+        await message.answer(caption, reply_markup=kb.profile_kb(lang, is_vip))
+
+
+async def fetch_next_candidate(viewer):
+    vid = viewer["user_id"]
+    v_age = viewer["age"] or 18
+    min_age, max_age = (12, 17) if v_age <= 17 else (18, 35)
+    v_gender = viewer["gender"] or "M"
+    t_gender = viewer["target_gender"] or "ALL"
+    is_vip = db.is_vip_record(viewer)
+
+    conditions = [
+        "u.user_id != $1",
+        "u.reg_step = 'completed'",
+        "u.is_active = TRUE",
+        "u.is_banned = FALSE",
+        "u.age BETWEEN $2 AND $3",
+        "(u.target_gender = 'ALL' OR u.target_gender = $4)",
+        "NOT EXISTS (SELECT 1 FROM likes_views lv WHERE lv.viewer_id = $1 AND lv.target_id = u.user_id)",
+    ]
+    params = [vid, min_age, max_age, v_gender]
+
+    if t_gender in ("M", "F"):
+        params.append(t_gender)
+        conditions.append(f"u.gender = ${len(params)}")
+
+    if is_vip and viewer["vip_filter_country"] and viewer["vip_filter_country"] != "ALL":
+        params.append(viewer["vip_filter_country"])
+        conditions.append(f"u.country_code = ${len(params)}")
+    elif not is_vip and viewer["country_code"]:
+        params.append(viewer["country_code"])
+        conditions.append(f"(u.country_code = ${len(params)} OR u.country_code IS NULL)")
+
+    city_val = viewer["city"] or ""
+    params.append(city_val)
+    city_idx = len(params)
+
+    where_sql = " AND ".join(conditions)
+    query = f"""
+        SELECT u.*
+        FROM users u
+        WHERE {where_sql}
+        ORDER BY
+            CASE WHEN LOWER(COALESCE(u.city, '')) = LOWER(${city_idx}) AND ${city_idx} != '' THEN 0 ELSE 1 END,
+            CASE WHEN u.is_lifetime_vip = TRUE OR u.vip_until > NOW() THEN 0 ELSE 1 END,
+            u.last_active_at DESC
+        LIMIT 1
+    """
+    return await db.pool.fetchrow(query, *params)
+
+
+async def show_next_feed_card(message: Message, state: FSMContext, user=None) -> None:
+    viewer = user or await db.get_user(message.from_user.id)
+    if not viewer:
+        return
+    lang = viewer["lang"] or "ru"
+    is_vip = db.is_vip_record(viewer)
+
     if not is_vip:
-        limit = 10 if user["gender"] == "M" else 25
-        if views_today >= limit:
+        today = datetime.now(timezone.utc).date()
+        views = viewer["daily_views"] if viewer["daily_views_date"] == today else 0
+        if views >= DAILY_FREE_VIEWS:
             await state.clear()
             await message.answer(
                 t(lang, "daily_limit_reached"),
-                reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
+                reply_markup=kb.main_menu_kb(lang, viewer["user_id"], viewer["role"]),
             )
             return
 
-    candidate = await matchmaking.find_next_candidate(user)
+    candidate = await fetch_next_candidate(viewer)
     if not candidate:
         await state.clear()
         await message.answer(
             t(lang, "feed_empty"),
-            reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
+            reply_markup=kb.main_menu_kb(lang, viewer["user_id"], viewer["role"]),
         )
         return
 
-    await db.update_user(user["user_id"], daily_views=views_today + 1, daily_views_date=today)
+    if not is_vip:
+        today = datetime.now(timezone.utc).date()
+        new_views = (viewer["daily_views"] + 1) if viewer["daily_views_date"] == today else 1
+        await db.update_user(viewer["user_id"], daily_views=new_views, daily_views_date=today)
+
+    translated_bio = None
+    if candidate["bio"] and candidate["lang"] != lang:
+        translated_bio = await translate_text(candidate["bio"], candidate["lang"], lang)
+
+    caption = format_profile_caption(lang, candidate, show_status=True, translated_bio=translated_bio)
+    await state.set_state(FeedFSM.browsing)
+    await state.update_data(current_target_id=candidate["user_id"])
+
+    if candidate["photo_id"]:
+        await message.answer_photo(
+            candidate["photo_id"],
+            caption=caption,
+            reply_markup=kb.feed_kb(lang, is_vip),
+        )
+    else:
+        await message.answer(caption, reply_markup=kb.feed_kb(lang, is_vip))
+
+
+async def handle_mutual_or_notify(message: Message, viewer, target, is_superlike: bool = False) -> None:
+    vid = viewer["user_id"]
+    tid = target["user_id"]
+    reverse = await db.pool.fetchrow(
+        "SELECT action FROM likes_views WHERE viewer_id = $1 AND target_id = $2",
+        tid, vid,
+    )
+    v_lang = viewer["lang"] or "ru"
+    t_lang = target["lang"] or "ru"
+
+    if reverse and reverse["action"] in ("like", "superlike", "matched"):
+        await db.pool.execute(
+            "UPDATE likes_views SET action = 'matched' WHERE (viewer_id = $1 AND target_id = $2) OR (viewer_id = $2 AND target_id = $1)",
+            vid, tid,
+        )
+        await message.answer(
+            t(v_lang, "match_msg", name=html.escape(target["name"] or ""), age=target["age"]),
+            reply_markup=kb.write_dm_inline_kb(v_lang, target["username"], tid),
+        )
+        try:
+            await message.bot.send_message(
+                tid,
+                t(t_lang, "match_msg", name=html.escape(viewer["name"] or ""), age=viewer["age"]),
+                reply_markup=kb.write_dm_inline_kb(t_lang, viewer["username"], vid),
+            )
+        except Exception:
+            pass
+    else:
+        notify_key = "new_superlike_notify" if is_superlike else "new_like_notify"
+        try:
+            await message.bot.send_message(tid, t(t_lang, notify_key))
+        except Exception:
+            pass
+
+
+# --- /start ---
+@router.message(CommandStart())
+async def cmd_start(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    parts = (message.text or "").split(maxsplit=1)
+    ref_arg = parts[1].strip() if len(parts) > 1 else None
+    user = await db.ensure_user(message.from_user.id, message.from_user.username, ref_code_arg=ref_arg)
+
+    if user["reg_step"] != "completed":
+        return await send_reg_step(message, state, user)
+
+    lang = user["lang"] or "ru"
+    await message.answer(
+        t(lang, "main_menu_title"),
+        reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
+    )
+
+
+# --- Онбординг ---
+@router.message(RegFSM.lang)
+async def reg_lang(message: Message, state: FSMContext) -> None:
+    txt = (message.text or "").strip()
+    chosen = next((code for code, label in LANG_NAMES.items() if label == txt), None)
+    if not chosen:
+        return await message.answer(t("ru", "choose_lang"), reply_markup=kb.lang_kb())
+    await db.update_user(message.from_user.id, lang=chosen, reg_step="rules")
+    await state.set_state(RegFSM.rules)
+    await message.answer(t(chosen, "rules_text"), reply_markup=kb.rules_kb(chosen))
+
+
+@router.message(RegFSM.rules)
+async def reg_rules(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    if not match_btn(message.text or "", "btn_accept_rules"):
+        return await message.answer(t(lang, "rules_text"), reply_markup=kb.rules_kb(lang))
+    await db.update_user(user["user_id"], rules_accepted=True, reg_step="name")
+    await state.set_state(RegFSM.name)
+    await message.answer(t(lang, "ask_name"), reply_markup=ReplyKeyboardRemove())
+
+
+@router.message(RegFSM.name)
+async def reg_name(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    name = (message.text or "").strip()
+    if len(name) < 2 or len(name) > 30:
+        return await message.answer(t(lang, "ask_name"))
+    await db.update_user(user["user_id"], name=name, reg_step="age")
+    await state.set_state(RegFSM.age)
+    await message.answer(t(lang, "ask_age"))
+
+
+@router.message(RegFSM.age)
+async def reg_age(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    raw = (message.text or "").strip()
+    if not raw.isdigit() or not (12 <= int(raw) <= 35):
+        return await message.answer(t(lang, "bad_age"))
+    await db.update_user(user["user_id"], age=int(raw), reg_step="gender")
+    await state.set_state(RegFSM.gender)
+    await message.answer(t(lang, "ask_gender"), reply_markup=kb.gender_kb(lang))
+
+
+@router.message(RegFSM.gender)
+async def reg_gender(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    txt = message.text or ""
+    if match_btn(txt, "btn_male"):
+        g = "M"
+    elif match_btn(txt, "btn_female"):
+        g = "F"
+    else:
+        return await message.answer(t(lang, "ask_gender"), reply_markup=kb.gender_kb(lang))
+    await db.update_user(user["user_id"], gender=g, reg_step="target_gender")
+    await state.set_state(RegFSM.target_gender)
+    await message.answer(t(lang, "ask_target_gender"), reply_markup=kb.target_gender_kb(lang))
+
+
+@router.message(RegFSM.target_gender)
+async def reg_target_gender(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    txt = message.text or ""
+    if match_btn(txt, "btn_target_male"):
+        tg = "M"
+    elif match_btn(txt, "btn_target_female"):
+        tg = "F"
+    elif match_btn(txt, "btn_target_all"):
+        tg = "ALL"
+    else:
+        return await message.answer(t(lang, "ask_target_gender"), reply_markup=kb.target_gender_kb(lang))
+    await db.update_user(user["user_id"], target_gender=tg, reg_step="photo")
+    await state.set_state(RegFSM.photo)
+    await message.answer(t(lang, "ask_photo"), reply_markup=ReplyKeyboardRemove())
+
+
+@router.message(RegFSM.photo)
+async def reg_photo(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    if not message.photo:
+        return await message.answer(t(lang, "ask_photo"))
+    ph = message.photo[-1]
+    if not await db.is_media_unique(ph.file_unique_id, user["user_id"]):
+        return await message.answer(t(lang, "photo_duplicate"))
+    await db.update_user(
+        user["user_id"],
+        photo_id=ph.file_id,
+        media_unique_id=ph.file_unique_id,
+        reg_step="verify_video",
+    )
+    await state.set_state(RegFSM.verify_video)
+    await message.answer(t(lang, "ask_verify_video"))
+
+
+@router.message(RegFSM.verify_video)
+async def reg_verify_video(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    if not message.video_note or message.forward_origin is not None:
+        return await message.answer(t(lang, "bad_verify_video"))
+    await db.update_user(
+        user["user_id"],
+        verify_video_id=message.video_note.file_id,
+        verify_pending=True,
+        reg_step="bio",
+    )
+    await state.set_state(RegFSM.bio)
+    await message.answer(t(lang, "verify_queued"))
+    await message.answer(t(lang, "ask_bio"), reply_markup=kb.skip_kb(lang))
+
+
+@router.message(RegFSM.bio)
+async def reg_bio(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    txt = (message.text or "").strip()
+    if match_btn(txt, "btn_skip"):
+        bio_val = ""
+    else:
+        if len(txt) > 400:
+            return await message.answer(t(lang, "bio_too_long", count=len(txt)))
+        bio_val = txt
+    await db.update_user(user["user_id"], bio=bio_val, interests="", reg_step="geo")
+    await state.set_state(RegFSM.geo)
+    await message.answer(t(lang, "ask_geo"), reply_markup=kb.geo_kb(lang))
+
+
+@router.message(RegFSM.geo)
+async def reg_geo(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    if message.location:
+        cc, country, city = await reverse_geocode(message.location.latitude, message.location.longitude)
+        if not city and not cc:
+            return await message.answer(t(lang, "geo_failed"), reply_markup=kb.geo_kb(lang))
+        await db.update_user(
+            user["user_id"],
+            country_code=cc,
+            country=country,
+            city=city,
+            has_geo=True,
+        )
+    elif match_btn(message.text or "", "btn_skip"):
+        pass
+    elif message.text and message.text.strip():
+        city_name = message.text.strip()[:60]
+        cc = detect_country_by_city(city_name)
+        await db.update_user(
+            user["user_id"],
+            country_code=cc,
+            city=city_name,
+            has_geo=False,
+        )
+    else:
+        return await message.answer(t(lang, "ask_geo"), reply_markup=kb.geo_kb(lang))
+
+    updated = await db.get_user(user["user_id"])
+    await finalize_registration(message, state, updated)
+
+
+@router.message(RegFSM.username_check)
+async def reg_username_check(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    await finalize_registration(message, state, user)
+
+
+# --- Лента (FeedFSM) ---
+@router.message(FeedFSM.browsing)
+async def feed_action(message: Message, state: FSMContext) -> None:
+    viewer = await db.get_user(message.from_user.id)
+    if not viewer:
+        return
+    lang = viewer["lang"] or "ru"
+    is_vip = db.is_vip_record(viewer)
+    txt = message.text or ""
+    data = await state.get_data()
+    tid = data.get("current_target_id")
+
+    if match_btn(txt, "btn_stop_feed"):
+        await state.clear()
+        return await message.answer(
+            t(lang, "main_menu_title"),
+            reply_markup=kb.main_menu_kb(lang, viewer["user_id"], viewer["role"]),
+        )
+
+    if match_btn(txt, "btn_rewind"):
+        if not is_vip:
+            return await message.answer(t(lang, "vip_only"), reply_markup=kb.feed_kb(lang, is_vip))
+        last_skip = await db.pool.fetchrow(
+            "SELECT id, target_id FROM likes_views WHERE viewer_id = $1 AND action = 'skip' ORDER BY viewed_at DESC LIMIT 1",
+            viewer["user_id"],
+        )
+        if not last_skip:
+            return await show_next_feed_card(message, state, viewer)
+        await db.pool.execute("DELETE FROM likes_views WHERE id = $1", last_skip["id"])
+        target = await db.get_user(last_skip["target_id"])
+        if not target:
+            return await show_next_feed_card(message, state, viewer)
+        translated_bio = None
+        if target["bio"] and target["lang"] != lang:
+            translated_bio = await translate_text(target["bio"], target["lang"], lang)
+        caption = format_profile_caption(lang, target, show_status=True, translated_bio=translated_bio)
+        await state.update_data(current_target_id=target["user_id"])
+        if target["photo_id"]:
+            return await message.answer_photo(target["photo_id"], caption=caption, reply_markup=kb.feed_kb(lang, is_vip))
+        return await message.answer(caption, reply_markup=kb.feed_kb(lang, is_vip))
+
+    if not tid:
+        return await show_next_feed_card(message, state, viewer)
+
+    target = await db.get_user(tid)
+    if not target:
+        return await show_next_feed_card(message, state, viewer)
+
+    if match_btn(txt, "btn_like"):
+        await db.pool.execute(
+            """
+            INSERT INTO likes_views (viewer_id, target_id, action)
+            VALUES ($1, $2, 'like')
+            ON CONFLICT (viewer_id, target_id) DO UPDATE SET action = 'like', viewed_at = NOW()
+            """,
+            viewer["user_id"], tid,
+        )
+        await handle_mutual_or_notify(message, viewer, target, is_superlike=False)
+        return await show_next_feed_card(message, state, viewer)
+
+    if match_btn(txt, "btn_dislike"):
+        await db.pool.execute(
+            """
+            INSERT INTO likes_views (viewer_id, target_id, action)
+            VALUES ($1, $2, 'skip')
+            ON CONFLICT (viewer_id, target_id) DO UPDATE SET action = 'skip', viewed_at = NOW()
+            """,
+            viewer["user_id"], tid,
+        )
+        return await show_next_feed_card(message, state, viewer)
+
+    if match_btn(txt, "btn_superlike"):
+        await state.set_state(FeedFSM.superlike_msg)
+        return await message.answer(t(lang, "superlike_prompt"), reply_markup=kb.superlike_kb(lang))
+
+    if match_btn(txt, "btn_report"):
+        await state.set_state(FeedFSM.report_reason)
+        return await message.answer(t(lang, "report_prompt"), reply_markup=kb.cancel_kb(lang))
+
+    await show_next_feed_card(message, state, viewer)
+
+
+@router.message(FeedFSM.superlike_msg)
+async def feed_superlike_send(message: Message, state: FSMContext) -> None:
+    viewer = await db.get_user(message.from_user.id)
+    if not viewer:
+        return
+    lang = viewer["lang"] or "ru"
+    is_vip = db.is_vip_record(viewer)
+    data = await state.get_data()
+    tid = data.get("current_target_id")
+    if not tid:
+        return await show_next_feed_card(message, state, viewer)
+
+    msg_text = None
+    voice_id = None
+    vnote_id = None
+
+    if message.voice and is_vip:
+        voice_id = message.voice.file_id
+    elif message.video_note and is_vip:
+        vnote_id = message.video_note.file_id
+    elif message.text:
+        msg_text = message.text.strip()[:300]
+    else:
+        return await message.answer(t(lang, "vip_only"), reply_markup=kb.superlike_kb(lang))
+
     await db.pool.execute(
         """
-        INSERT INTO likes_views (viewer_id, target_id, action, viewed_at)
-        VALUES ($1, $2, 'view', NOW())
-        ON CONFLICT (viewer_id, target_id) DO UPDATE SET viewed_at = NOW()
+        INSERT INTO likes_views (viewer_id, target_id, action, message_text, voice_file_id, video_note_file_id)
+        VALUES ($1, $2, 'superlike', $3, $4, $5)
+        ON CONFLICT (viewer_id, target_id)
+        DO UPDATE SET action = 'superlike', message_text = $3, voice_file_id = $4, video_note_file_id = $5, viewed_at = NOW()
         """,
-        user["user_id"], candidate["user_id"],
+        viewer["user_id"], tid, msg_text, voice_id, vnote_id,
     )
+    await message.answer(t(lang, "superlike_sent"))
+    target = await db.get_user(tid)
+    if target:
+        await handle_mutual_or_notify(message, viewer, target, is_superlike=True)
+    await show_next_feed_card(message, state, viewer)
 
+
+@router.message(FeedFSM.report_reason)
+async def feed_report_send(message: Message, state: FSMContext) -> None:
+    viewer = await db.get_user(message.from_user.id)
+    if not viewer:
+        return
+    lang = viewer["lang"] or "ru"
     data = await state.get_data()
-    prev_id = data.get("current_target_id")
-    await state.update_data(current_target_id=candidate["user_id"], prev_target_id=prev_id)
+    tid = data.get("current_target_id")
+    reason = (message.text or "Жалоба").strip()[:300]
 
-    card = await format_profile_card(candidate, lang, is_own=False)
-    await message.answer_photo(
-        photo=candidate["photo_id"],
-        caption=card,
-        parse_mode="HTML",
-        reply_markup=kb.feed_kb(lang, is_vip),
+    if tid:
+        await db.pool.execute(
+            """
+            INSERT INTO reports (reporter_id, reported_id, reason)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (reporter_id, reported_id) DO UPDATE SET reason = $3, status = 'pending', created_at = NOW()
+            """,
+            viewer["user_id"], tid, reason,
+        )
+        await db.pool.execute(
+            """
+            INSERT INTO likes_views (viewer_id, target_id, action)
+            VALUES ($1, $2, 'skip')
+            ON CONFLICT (viewer_id, target_id) DO UPDATE SET action = 'skip', viewed_at = NOW()
+            """,
+            viewer["user_id"], tid,
+        )
+    await message.answer(t(lang, "report_sent"))
+    await show_next_feed_card(message, state, viewer)
+
+
+# --- Редактирование анкеты (EditProfileFSM) ---
+@router.message(EditProfileFSM.photo)
+async def edit_profile_photo(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    if not message.photo:
+        return await message.answer(t(lang, "ask_photo"), reply_markup=kb.cancel_kb(lang))
+    ph = message.photo[-1]
+    if not await db.is_media_unique(ph.file_unique_id, user["user_id"]):
+        return await message.answer(t(lang, "photo_duplicate"), reply_markup=kb.cancel_kb(lang))
+    await db.update_user(user["user_id"], photo_id=ph.file_id, media_unique_id=ph.file_unique_id)
+    await state.clear()
+    await open_my_profile(message)
+
+
+@router.message(EditProfileFSM.bio)
+async def edit_profile_bio(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    txt = (message.text or "").strip()
+    if match_btn(txt, "btn_skip"):
+        bio_val = ""
+    else:
+        if len(txt) > 400:
+            return await message.answer(t(lang, "bio_too_long", count=len(txt)), reply_markup=kb.cancel_kb(lang))
+        bio_val = txt
+    await db.update_user(user["user_id"], bio=bio_val, interests="")
+    await state.clear()
+    await open_my_profile(message)
+
+
+@router.message(EditProfileFSM.geo)
+async def edit_profile_geo(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    if message.location:
+        cc, country, city = await reverse_geocode(message.location.latitude, message.location.longitude)
+        if not city and not cc:
+            return await message.answer(t(lang, "geo_failed"), reply_markup=kb.edit_geo_kb(lang))
+        await db.update_user(user["user_id"], country_code=cc, country=country, city=city, has_geo=True)
+    elif message.text and message.text.strip():
+        city_name = message.text.strip()[:60]
+        cc = detect_country_by_city(city_name)
+        await db.update_user(user["user_id"], country_code=cc, city=city_name, has_geo=False)
+    else:
+        return await message.answer(t(lang, "ask_geo"), reply_markup=kb.edit_geo_kb(lang))
+
+    await state.clear()
+    await message.answer(t(lang, "geo_updated"))
+    await open_my_profile(message)
+
+
+@router.message(EditProfileFSM.vip_country)
+async def edit_vip_country(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    lang = user["lang"] or "ru"
+    txt = (message.text or "").strip()
+    chosen_code = None
+    for code, labels in COUNTRY_LABELS.items():
+        if txt in labels.values():
+            chosen_code = code
+            break
+    if not chosen_code:
+        return await message.answer(t(lang, "btn_vip_country"), reply_markup=kb.vip_country_kb(lang))
+    val = None if chosen_code == "ALL" else chosen_code
+    await db.update_user(user["user_id"], vip_filter_country=val)
+    await state.clear()
+    await open_my_profile(message)
+
+
+@router.message(EditProfileFSM.change_lang)
+async def switch_language(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    txt = (message.text or "").strip()
+    chosen = next((code for code, label in LANG_NAMES.items() if label == txt), None)
+    if not chosen:
+        return await message.answer(t(user["lang"] or "ru", "choose_lang"), reply_markup=kb.lang_kb())
+    await db.update_user(user["user_id"], lang=chosen)
+    await state.clear()
+    await message.answer(
+        t(chosen, "main_menu_title"),
+        reply_markup=kb.main_menu_kb(chosen, user["user_id"], user["role"]),
     )
 
 
-async def handle_main_commands(message: Message, state: FSMContext, user) -> None:
-    lang = user["lang"]
+# --- Общий обработчик кнопок главного меню и профиля ---
+@router.message()
+async def handle_menu_and_profile_buttons(message: Message, state: FSMContext) -> None:
+    user = await db.get_user(message.from_user.id)
+    if not user:
+        user = await db.ensure_user(message.from_user.id, message.from_user.username)
+    if user["reg_step"] != "completed":
+        return await send_reg_step(message, state, user)
+
+    lang = user["lang"] or "ru"
     txt = (message.text or "").strip()
     is_vip = db.is_vip_record(user)
-    cur_state = await state.get_state()
 
-    if cur_state in (FeedFSM.superlike.state, FeedFSM.report.state) and match_btn(txt, "btn_cancel"):
-        await state.set_state(None)
-        return await show_next_feed_card(message, state, user)
-
-    if cur_state == FeedFSM.superlike.state:
-        data = await state.get_data()
-        target_id = data.get("current_target_id")
-        if not target_id:
-            await state.clear()
-            return await send_main_menu(message, user)
-        msg_text = message.text.strip()[:300] if message.text else None
-        voice_id = message.voice.file_id if (message.voice and is_vip) else None
-        vnote_id = message.video_note.file_id if (message.video_note and is_vip) else None
-        if not (msg_text or voice_id or vnote_id):
-            return await message.answer(t(lang, "vip_only"), reply_markup=kb.icebreaker_kb(lang))
-        await state.set_state(None)
-        await apply_like_action(message, state, user, target_id, "superlike", msg_text, voice_id, vnote_id)
-        return
-
-    if cur_state == FeedFSM.report.state:
-        data = await state.get_data()
-        target_id = data.get("current_target_id")
-        if target_id and txt:
-            await db.pool.execute(
-                """
-                INSERT INTO reports (reporter_id, reported_id, reason)
-                VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
-                """,
-                user["user_id"], target_id, txt[:300],
-            )
-            cnt = await db.pool.fetchval(
-                "SELECT COUNT(*) FROM reports WHERE reported_id = $1 AND status = 'pending'", target_id
-            )
-            if cnt >= 3:
-                await db.update_user(target_id, is_active=False)
-                if config.ADMIN_ID:
-                    try:
-                        await message.bot.send_message(
-                            config.ADMIN_ID,
-                            f"🚨 <b>Авто-карантин:</b> анкета <code>{target_id}</code> скрыта после 3 жалоб!",
-                            parse_mode="HTML",
-                        )
-                    except Exception:
-                        pass
-            await message.answer(t(lang, "report_sent"))
-        await state.set_state(None)
-        return await show_next_feed_card(message, state, user)
-
+    # 1. Смотреть анкеты
     if match_btn(txt, "btn_m1") or txt == "1":
-        if not user["is_active"]:
-            await db.update_user(user["user_id"], is_active=True)
+        await state.clear()
         return await show_next_feed_card(message, state, user)
 
-    if match_btn(txt, "btn_m2") or txt == "2":
+    # 3. Кто меня лайкнул
+    if match_btn(txt, "btn_m3") or txt == "3":
+        if not is_vip:
+            return await message.answer(t(lang, "vip_only"))
+        return await message.answer(
+            t(lang, "likes_open_webapp"),
+            reply_markup=kb.webapp_inline_kb(lang),
+        )
+
+    # 4. Моя анкета
+    if match_btn(txt, "btn_m2") or txt == "4":
         await state.clear()
         return await open_my_profile(message)
 
-    if match_btn(txt, "btn_m3") or txt == "3":
-        if not is_vip:
-            return await message.answer(t(lang, "vip_only"), reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]))
-        webapp_url = f"{config.WEBAPP_URL}/webapp"
-        return await message.answer(
-            t(lang, "likes_open_webapp"),
-            reply_markup=kb.webapp_inline(t(lang, "btn_open_webapp"), webapp_url),
-        )
-
+    # 5. Помощь
     if match_btn(txt, "btn_m5") or txt == "5":
-        return await message.answer(
-            t(lang, "help_text"),
-            parse_mode="HTML",
-            reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
-        )
+        return await message.answer(t(lang, "help_text"))
 
-    if match_btn(txt, "btn_stop_feed") or match_btn(txt, "btn_back"):
-        await state.clear()
-        return await send_main_menu(message, user)
+    # Язык / Til
+    if match_btn(txt, "btn_lang"):
+        await state.set_state(EditProfileFSM.change_lang)
+        return await message.answer(t(lang, "choose_lang"), reply_markup=kb.lang_kb())
 
+    # Кнопки внутри "Моя анкета"
     if match_btn(txt, "btn_edit_photo"):
         await state.set_state(EditProfileFSM.photo)
         return await message.answer(t(lang, "ask_photo"), reply_markup=kb.cancel_kb(lang))
 
     if match_btn(txt, "btn_edit_bio"):
         await state.set_state(EditProfileFSM.bio)
-        return await message.answer(t(lang, "ask_bio"), reply_markup=kb.skip_cancel_kb(lang))
+        return await message.answer(t(lang, "ask_bio"), reply_markup=kb.cancel_kb(lang))
 
     if match_btn(txt, "btn_edit_geo"):
         await state.set_state(EditProfileFSM.geo)
-        return await message.answer(t(lang, "ask_geo"), reply_markup=kb.geo_kb(lang, with_cancel=True))
+        return await message.answer(t(lang, "ask_geo"), reply_markup=kb.edit_geo_kb(lang))
 
     if match_btn(txt, "btn_toggle_pause"):
-        new_active = not user["is_active"]
+        new_active = not bool(user["is_active"])
         await db.update_user(user["user_id"], is_active=new_active)
         await message.answer(t(lang, "profile_resumed" if new_active else "profile_paused"))
         return await open_my_profile(message)
@@ -660,109 +865,9 @@ async def handle_main_commands(message: Message, state: FSMContext, user) -> Non
         if not is_vip:
             return await message.answer(t(lang, "vip_only"))
         await state.set_state(EditProfileFSM.vip_country)
-        return await message.answer(t(lang, "btn_vip_country"), reply_markup=kb.vip_countries_kb(lang))
+        return await message.answer(t(lang, "btn_vip_country"), reply_markup=kb.vip_country_kb(lang))
 
-    data = await state.get_data()
-    target_id = data.get("current_target_id")
-
-    if txt == "❤️" and target_id:
-        return await apply_like_action(message, state, user, target_id, "like", None, None, None)
-
-    if txt == "💌" and target_id:
-        await state.set_state(FeedFSM.superlike)
-        return await message.answer(t(lang, "superlike_prompt"), reply_markup=kb.icebreaker_kb(lang))
-
-    if txt == "👎" and target_id:
-        await db.pool.execute(
-            """
-            INSERT INTO likes_views (viewer_id, target_id, action, viewed_at)
-            VALUES ($1, $2, 'skip', NOW())
-            ON CONFLICT (viewer_id, target_id) DO UPDATE SET action = 'skip', viewed_at = NOW()
-            """,
-            user["user_id"], target_id,
-        )
-        return await show_next_feed_card(message, state, user)
-
-    if txt == "↩️":
-        if not is_vip:
-            return await message.answer(t(lang, "vip_only"), reply_markup=kb.feed_kb(lang, False))
-        prev_id = data.get("prev_target_id")
-        if prev_id:
-            cand = await db.get_user(prev_id)
-            if cand:
-                await state.update_data(current_target_id=prev_id, prev_target_id=None)
-                card = await format_profile_card(cand, lang, is_own=False)
-                return await message.answer_photo(
-                    photo=cand["photo_id"], caption=card, parse_mode="HTML", reply_markup=kb.feed_kb(lang, True)
-                )
-        return await show_next_feed_card(message, state, user)
-
-    if txt == "⚠️" and target_id:
-        await state.set_state(FeedFSM.report)
-        return await message.answer(t(lang, "report_prompt"), reply_markup=kb.cancel_kb(lang))
-
-    await send_main_menu(message, user)
-
-
-async def apply_like_action(
-    message: Message,
-    state: FSMContext,
-    user,
-    target_id: int,
-    action: str,
-    msg_text: Optional[str],
-    voice_id: Optional[str],
-    vnote_id: Optional[str],
-) -> None:
-    lang = user["lang"]
-    await db.pool.execute(
-        """
-        INSERT INTO likes_views (viewer_id, target_id, action, message_text, voice_file_id, video_note_file_id, viewed_at)
-        VALUES ($1, $2, $3, $4, $5, $6, NOW())
-        ON CONFLICT (viewer_id, target_id) DO UPDATE SET
-            action = EXCLUDED.action,
-            message_text = EXCLUDED.message_text,
-            voice_file_id = EXCLUDED.voice_file_id,
-            video_note_file_id = EXCLUDED.video_note_file_id,
-            viewed_at = NOW()
-        """,
-        user["user_id"], target_id, action, msg_text, voice_id, vnote_id,
+    await message.answer(
+        t(lang, "main_menu_title"),
+        reply_markup=kb.main_menu_kb(lang, user["user_id"], user["role"]),
     )
-
-    if action == "superlike":
-        await message.answer(t(lang, "superlike_sent"))
-
-    mutual = await db.pool.fetchrow(
-        "SELECT 1 FROM likes_views WHERE viewer_id = $1 AND target_id = $2 AND action IN ('like', 'superlike', 'matched')",
-        target_id, user["user_id"],
-    )
-    target = await db.get_user(target_id)
-    if mutual and target:
-        await db.pool.execute(
-            "UPDATE likes_views SET action = 'matched' WHERE (viewer_id = $1 AND target_id = $2) OR (viewer_id = $2 AND target_id = $1)",
-            user["user_id"], target_id,
-        )
-        if target["username"]:
-            await message.answer(
-                t(lang, "match_msg", name=html.escape(target["name"]), age=target["age"]),
-                parse_mode="HTML",
-                reply_markup=kb.dm_url_inline(t(lang, "btn_write_dm"), target["username"]),
-            )
-        if user["username"]:
-            try:
-                await message.bot.send_message(
-                    target_id,
-                    t(target["lang"], "match_msg", name=html.escape(user["name"]), age=user["age"]),
-                    parse_mode="HTML",
-                    reply_markup=kb.dm_url_inline(t(target["lang"], "btn_write_dm"), user["username"]),
-                )
-            except Exception:
-                pass
-    elif target:
-        try:
-            key = "new_superlike_notify" if action == "superlike" else "new_like_notify"
-            await message.bot.send_message(target_id, t(target["lang"], key))
-        except Exception:
-            pass
-
-    await show_next_feed_card(message, state, user)
