@@ -237,6 +237,8 @@ def format_profile_caption(
     loc_str = format_location_display(
         target["country_code"], target["country"], target["city"], viewer_lang
     )
+    if not loc_str and target.get("geo_lat") is not None and target.get("geo_lon") is not None:
+        loc_str = t(viewer_lang, "geo_location")
     if loc_str:
         lines.append(f"📍 {loc_str}")
 
@@ -400,12 +402,25 @@ async def fetch_next_candidate(viewer):
     params.append(city_val)
     city_idx = len(params)
 
+    geo_order_sql = ""
+    geo_lat = viewer.get("geo_lat")
+    geo_lon = viewer.get("geo_lon")
+    if geo_lat is not None and geo_lon is not None:
+        params.extend([geo_lat, geo_lon])
+        lat_idx, lon_idx = len(params) - 1, len(params)
+        geo_order_sql = f"""
+            CASE WHEN u.geo_lat IS NOT NULL AND u.geo_lon IS NOT NULL THEN 0 ELSE 1 END,
+            POWER(u.geo_lat - ${lat_idx}, 2)
+                + POWER((u.geo_lon - ${lon_idx}) * COS(RADIANS(${lat_idx})), 2),
+        """
+
     where_sql = " AND ".join(conditions)
     query = f"""
         SELECT u.*
         FROM users u
         WHERE {where_sql}
         ORDER BY
+            {geo_order_sql}
             CASE WHEN LOWER(COALESCE(u.city, '')) = LOWER(${city_idx}) AND ${city_idx} != '' THEN 0 ELSE 1 END,
             CASE WHEN u.is_lifetime_vip = TRUE OR u.vip_until > NOW() THEN 0 ELSE 1 END,
             u.last_active_at DESC
@@ -657,9 +672,21 @@ async def reg_geo(message: Message, state: FSMContext) -> None:
     lang = user["lang"] or "ru"
     txt = (message.text or "").strip()
 
-    if match_btn(txt, "btn_skip"):
-        pass
-    elif txt:
+    if message.location:
+        location = message.location
+        if not (-90 <= location.latitude <= 90 and -180 <= location.longitude <= 180):
+            return await message.answer(t(lang, "ask_geo"), reply_markup=kb.geo_kb(lang))
+        await db.update_user(
+            user["user_id"],
+            country_code=None,
+            country=None,
+            city=None,
+            geo_lat=location.latitude,
+            geo_lon=location.longitude,
+            has_geo=True,
+        )
+        await message.answer(t(lang, "geo_saved"))
+    elif txt and not match_btn(txt, "btn_skip"):
         parsed = parse_country_city(txt)
         if not parsed:
             return await message.answer(t(lang, "geo_bad_format"), reply_markup=kb.geo_kb(lang))
@@ -669,11 +696,13 @@ async def reg_geo(message: Message, state: FSMContext) -> None:
             country_code=cc,
             country=country,
             city=city,
+            geo_lat=None,
+            geo_lon=None,
             has_geo=True,
         )
         loc_str = format_location_display(cc, country, city, lang)
         await message.answer(t(lang, "geo_updated", loc=loc_str))
-    else:
+    elif not match_btn(txt, "btn_skip"):
         return await message.answer(t(lang, "ask_geo"), reply_markup=kb.geo_kb(lang))
 
     updated = await db.get_user(user["user_id"])
@@ -1079,6 +1108,21 @@ async def edit_profile_geo(message: Message, state: FSMContext) -> None:
     txt = (message.text or "").strip()
     if match_btn(txt, "btn_cancel"):
         return await open_my_profile(message, state)
+    if message.location:
+        location = message.location
+        if not (-90 <= location.latitude <= 90 and -180 <= location.longitude <= 180):
+            return await message.answer(t(lang, "ask_geo"), reply_markup=kb.edit_geo_kb(lang))
+        await db.update_user(
+            user["user_id"],
+            country_code=None,
+            country=None,
+            city=None,
+            geo_lat=location.latitude,
+            geo_lon=location.longitude,
+            has_geo=True,
+        )
+        await message.answer(t(lang, "geo_saved"))
+        return await open_my_profile(message, state)
     if not txt:
         return await message.answer(t(lang, "ask_geo"), reply_markup=kb.edit_geo_kb(lang))
 
@@ -1087,7 +1131,15 @@ async def edit_profile_geo(message: Message, state: FSMContext) -> None:
         return await message.answer(t(lang, "geo_bad_format"), reply_markup=kb.edit_geo_kb(lang))
 
     cc, country, city = parsed
-    await db.update_user(user["user_id"], country_code=cc, country=country, city=city, has_geo=True)
+    await db.update_user(
+        user["user_id"],
+        country_code=cc,
+        country=country,
+        city=city,
+        geo_lat=None,
+        geo_lon=None,
+        has_geo=True,
+    )
     loc_str = format_location_display(cc, country, city, lang)
     await message.answer(t(lang, "geo_updated", loc=loc_str))
     await open_my_profile(message, state)
