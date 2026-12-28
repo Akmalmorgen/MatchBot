@@ -106,6 +106,49 @@ async def init_db() -> asyncpg.Pool:
             refund_deadline TIMESTAMPTZ NOT NULL
         );
 
+        DO $$
+        DECLARE
+            r RECORD;
+        BEGIN
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'translations_cache'
+                  AND column_name = 'source_text_hash'
+            ) AND NOT EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'translations_cache'
+                  AND column_name = 'source_hash'
+            ) THEN
+                ALTER TABLE translations_cache
+                    RENAME COLUMN source_text_hash TO source_hash;
+            ELSIF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public'
+                  AND table_name = 'translations_cache'
+                  AND column_name = 'source_text_hash'
+            ) THEN
+                UPDATE translations_cache
+                SET source_hash = COALESCE(source_hash, source_text_hash);
+                FOR r IN
+                    SELECT c.conname
+                    FROM pg_constraint c
+                    JOIN pg_attribute a
+                      ON a.attrelid = c.conrelid
+                     AND a.attname = 'source_text_hash'
+                    WHERE c.conrelid = 'public.translations_cache'::regclass
+                      AND a.attnum = ANY(c.conkey)
+                LOOP
+                    EXECUTE format(
+                        'ALTER TABLE translations_cache DROP CONSTRAINT %I',
+                        r.conname
+                    );
+                END LOOP;
+                ALTER TABLE translations_cache DROP COLUMN source_text_hash;
+            END IF;
+        END $$;
+
         ALTER TABLE users
             ADD COLUMN IF NOT EXISTS username TEXT,
             ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user',
@@ -184,6 +227,8 @@ async def init_db() -> asyncpg.Pool:
 
         ALTER TABLE translations_cache
             ADD COLUMN IF NOT EXISTS source_hash TEXT;
+        ALTER TABLE translations_cache
+            ALTER COLUMN source_hash SET NOT NULL;
 
         ALTER TABLE payments
             ADD COLUMN IF NOT EXISTS tariff TEXT,
@@ -274,22 +319,6 @@ async def init_db() -> asyncpg.Pool:
             ) THEN
                 EXECUTE 'UPDATE reports SET reported_id = COALESCE(reported_id, target_id)';
                 EXECUTE 'ALTER TABLE reports ALTER COLUMN target_id DROP NOT NULL';
-            END IF;
-            IF EXISTS (
-                SELECT 1 FROM information_schema.columns
-                WHERE table_schema = 'public' AND table_name = 'translations_cache' AND column_name = 'source_text_hash'
-            ) THEN
-                EXECUTE 'UPDATE translations_cache SET source_hash = COALESCE(source_hash, source_text_hash)';
-                FOR r IN
-                    SELECT conname
-                    FROM pg_constraint
-                    WHERE conrelid = 'public.translations_cache'::regclass
-                      AND pg_get_constraintdef(oid) LIKE '%source_text_hash%'
-                LOOP
-                    EXECUTE format('ALTER TABLE translations_cache DROP CONSTRAINT %I', r.conname);
-                END LOOP;
-                EXECUTE 'ALTER TABLE translations_cache ALTER COLUMN source_hash SET NOT NULL';
-                EXECUTE 'ALTER TABLE translations_cache DROP COLUMN source_text_hash';
             END IF;
             IF EXISTS (
                 SELECT 1 FROM information_schema.columns
