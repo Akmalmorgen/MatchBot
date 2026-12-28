@@ -238,6 +238,20 @@ async def get_user(user_id: int) -> Optional[asyncpg.Record]:
     return await pool.fetchrow("SELECT * FROM users WHERE user_id = $1", user_id)
 
 
+async def sync_username_and_activity(user_id: int, username: Optional[str]) -> Optional[asyncpg.Record]:
+    return await pool.fetchrow(
+        """
+        UPDATE users
+        SET username = $2,
+            last_active_at = NOW(),
+            reminder_sent = FALSE
+        WHERE user_id = $1
+        RETURNING *
+        """,
+        user_id, username,
+    )
+
+
 async def find_user_by_query(q: str) -> Optional[asyncpg.Record]:
     clean = q.strip().lstrip("@")
     if clean.isdigit():
