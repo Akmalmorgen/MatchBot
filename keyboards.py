@@ -259,14 +259,38 @@ def webapp_inline_kb(lang: str = "ru", url: str = "") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[btn]])
 
 
-def write_dm_inline_kb(lang: str = "ru", username: Optional[str] = None, user_id: Optional[int] = None) -> InlineKeyboardMarkup:
-    if username:
-        url = f"https://t.me/{username.lstrip('@')}"
-    else:
-        url = f"tg://user?id={user_id}"
+def dm_url_inline(*args: Any, **kwargs: Any) -> InlineKeyboardMarkup:
+    lang = kwargs.get("lang", "ru")
+    username = kwargs.get("username")
+    user_id = kwargs.get("user_id")
+    url = kwargs.get("url")
+
+    for a in args:
+        if isinstance(a, int):
+            user_id = a
+        elif isinstance(a, str):
+            if a.startswith(("http://", "https://", "tg://")):
+                url = a
+            elif a in ("ru", "uz", "kz", "kg", "tm", "az") and len(args) >= 2:
+                lang = a
+            else:
+                username = a
+
+    if not url:
+        if username:
+            url = f"https://t.me/{username.lstrip('@')}"
+        else:
+            url = f"tg://user?id={user_id}"
+
     return InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text=t(lang, "btn_write_dm"), url=url)]]
     )
+
+
+write_dm_inline_kb = dm_url_inline
+webapp_kb = webapp_inline_kb
+pay_stars_inline = stars_pay_inline
+admin_contact_inline = contact_admin_inline
 
 
 # --- Клавиатуры админа и модератора ---
