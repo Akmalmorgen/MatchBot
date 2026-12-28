@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 from aiogram import Router, F, Bot
 from aiogram.types import Message, LabeledPrice, PreCheckoutQuery
@@ -126,6 +127,7 @@ async def show_refunds_menu(message: Message) -> None:
         await message.answer(t(lang, "refund_empty"), reply_markup=vip_menu_kb(lang))
         return
     now = datetime.now(timezone.utc)
+    refundable = []
     lines = ["<b>Ваши платежи Stars:</b>"]
     for p in payments:
         dl = p["refund_deadline"]
@@ -134,7 +136,9 @@ async def show_refunds_menu(message: Message) -> None:
         rem_h = max(0, int((dl - now).total_seconds() // 3600))
         st_map = {"paid": "🟢 Оплачено", "pending_refund": "🟡 Ожидание возврата", "refunded": "🔴 Возвращено"}
         lines.append(f"#{p['id']} | {p['tariff']} | {p['amount']} ⭐ | {st_map.get(p['status'], p['status'])} | окно: {rem_h}ч")
-    await message.answer("\n".join(lines), reply_markup=refunds_kb(lang, payments))
+        if p["status"] == "paid" and dl > now:
+            refundable.append(p)
+    await message.answer("\n".join(lines), reply_markup=refunds_kb(lang, refundable))
 
 
 @router.message(F.text.func(lambda txt: match_btn(txt, "refund_btn")))
@@ -156,14 +160,18 @@ async def request_refund(message: Message, bot: Bot) -> None:
     if not eligible:
         await message.answer(t(lang, "refund_empty"), reply_markup=vip_menu_kb(lang))
         return
-    await db.set_payment_status(eligible["id"], "pending_refund")
+    requested = await db.request_payment_refund(user["user_id"], eligible["id"])
+    if not requested:
+        await message.answer(t(lang, "refund_not_eligible"), reply_markup=vip_menu_kb(lang))
+        return
     if config.ADMIN_ID:
         try:
             await bot.send_message(
                 config.ADMIN_ID,
-                f"💸 Запрос возврата Stars!\nПлатёж #{eligible['id']} | User ID: <code>{user['user_id']}</code> | {eligible['amount']} ⭐",
+                f"💸 Запрос возврата Stars!\nПлатёж #{requested['id']} | User ID: <code>{user['user_id']}</code> | {requested['amount']} ⭐",
+                parse_mode="HTML",
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logging.getLogger(__name__).warning("Failed to notify admin about refund request #%s: %s", requested["id"], e)
     kb = dm_url_inline(t(lang, "btn_contact_admin"), config.ADMIN_USERNAME) if config.ADMIN_USERNAME else None
     await message.answer(t(lang, "refund_requested"), reply_markup=kb)

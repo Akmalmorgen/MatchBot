@@ -337,7 +337,13 @@ async def ask_ban_duration(message: Message, state: FSMContext) -> None:
 
 @router.message(AdminModFSM.ban_duration)
 async def ask_ban_reason(message: Message, state: FSMContext) -> None:
-    delta = db.parse_ban_duration(message.text or "навсегда")
+    try:
+        delta = db.parse_ban_duration(message.text or "")
+    except ValueError:
+        return await message.answer(
+            "Введите срок текстом: например, <code>10 дней</code>, <code>2 часа</code> или <code>навсегда</code>.",
+            parse_mode="HTML",
+        )
     until_iso = (datetime.now(timezone.utc) + delta).isoformat() if delta else None
     await state.update_data(ban_until=until_iso)
     await state.set_state(AdminModFSM.ban_reason)
@@ -602,13 +608,43 @@ async def execute_refund(message: Message, state: FSMContext) -> None:
     pay = await db.pool.fetchrow("SELECT * FROM payments WHERE id = $1", int(raw))
     if not pay:
         return await message.answer("❌ Платёж не найден.", reply_markup=kb.payments_submenu_kb())
+    if pay["status"] not in {"paid", "pending_refund"}:
+        return await message.answer("❌ Этот платёж уже обработан.", reply_markup=kb.payments_submenu_kb())
     try:
         await message.bot.refund_star_payment(
             user_id=pay["user_id"],
             telegram_payment_charge_id=pay["telegram_payment_charge_id"],
         )
         await db.pool.execute("UPDATE payments SET status = 'refunded' WHERE id = $1", pay["id"])
-        await db.update_user(pay["user_id"], is_lifetime_vip=False, vip_until=None)
-        await message.answer(f"✅ Возврат {pay['amount']}⭐ выполнен, VIP снят.", reply_markup=kb.payments_submenu_kb())
+        if pay["days"]:
+            await db.pool.execute(
+                """
+                UPDATE users
+                SET vip_until = CASE
+                    WHEN vip_until > NOW()
+                    THEN GREATEST(NOW(), vip_until - $2 * INTERVAL '1 day')
+                    ELSE vip_until
+                END
+                WHERE user_id = $1
+                """,
+                pay["user_id"], pay["days"],
+            )
+        if pay["tariff"] == "forever":
+            await db.pool.execute(
+                """
+                UPDATE users
+                SET is_lifetime_vip = EXISTS (
+                    SELECT 1 FROM payments
+                    WHERE user_id = $1 AND id != $2
+                      AND tariff = 'forever' AND status = 'paid'
+                )
+                WHERE user_id = $1
+                """,
+                pay["user_id"], pay["id"],
+            )
+        await message.answer(
+            f"✅ Возврат {pay['amount']}⭐ выполнен, срок VIP скорректирован.",
+            reply_markup=kb.payments_submenu_kb(),
+        )
     except Exception as e:
         await message.answer(f"⚠️ Ошибка Telegram API при возврате: {html.escape(str(e))}", parse_mode="HTML", reply_markup=kb.payments_submenu_kb())

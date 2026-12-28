@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 import config
 import db
 import matchmaking
+import web_server
 from handlers.vip_payments import process_successful_payment
 from handlers.admin_mod import staff_back_or_cancel
 from handlers.user import (
@@ -15,6 +16,7 @@ from handlers.user import (
     edit_profile_name,
     edit_profile_gender,
     edit_profile_target_gender,
+    feed_superlike_send,
     send_reg_step,
 )
 from main import _send_nudge, nudge_loop, start_web_app
@@ -25,6 +27,8 @@ class FakePool:
         self.query = None
         self.params = None
         self.rows = []
+        self.execute_query = None
+        self.execute_params = None
 
     async def fetchrow(self, query, *params):
         self.query = query
@@ -35,6 +39,10 @@ class FakePool:
         self.query = query
         self.params = params
         return self.rows
+
+    async def execute(self, query, *params):
+        self.execute_query = query
+        self.execute_params = params
 
 
 class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
@@ -62,6 +70,36 @@ class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
             "vip_until": (datetime.now(timezone.utc) + timedelta(days=1)).replace(tzinfo=None),
         }
         self.assertTrue(db.is_vip_record(vip))
+
+    def test_ban_duration_does_not_treat_digits_containing_zero_as_permanent(self):
+        from datetime import timedelta
+
+        self.assertEqual(db.parse_ban_duration("10 дней"), timedelta(days=10))
+        self.assertEqual(db.parse_ban_duration("30 дней"), timedelta(days=30))
+        self.assertIsNone(db.parse_ban_duration("навсегда"))
+        with self.assertRaises(ValueError):
+            db.parse_ban_duration("")
+
+    def test_telegram_init_data_rejects_expired_auth_date(self):
+        import hashlib
+        import hmac
+        import json
+        import time
+        from urllib.parse import urlencode
+
+        old_token = config.BOT_TOKEN
+        config.BOT_TOKEN = "test-token"
+        try:
+            fields = {
+                "auth_date": str(int(time.time()) - 86401),
+                "user": json.dumps({"id": 42}),
+            }
+            data_check_string = "\n".join(f"{key}={value}" for key, value in sorted(fields.items()))
+            secret_key = hmac.new(b"WebAppData", config.BOT_TOKEN.encode(), hashlib.sha256).digest()
+            fields["hash"] = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
+            self.assertIsNone(web_server.verify_telegram_init_data(urlencode(fields)))
+        finally:
+            config.BOT_TOKEN = old_token
 
     async def test_unknown_registration_step_restarts_onboarding(self):
         state = AsyncMock()
@@ -250,6 +288,56 @@ class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
         )
         message.answer.assert_awaited_once()
 
+    async def test_refund_request_is_scoped_and_requires_paid_unexpired_payment(self):
+        fake_pool = FakePool()
+        previous_pool = db.pool
+        db.pool = fake_pool
+        try:
+            result = await db.request_payment_refund(user_id=42, payment_id=17)
+        finally:
+            db.pool = previous_pool
+
+        self.assertEqual(result, {"user_id": 2})
+        self.assertIn("user_id = $2", fake_pool.query)
+        self.assertIn("status = 'paid'", fake_pool.query)
+        self.assertIn("refund_deadline > NOW()", fake_pool.query)
+        self.assertEqual(fake_pool.params, (17, 42))
+
+    async def test_vip_superlike_accepts_regular_audio_file(self):
+        from datetime import datetime, timedelta, timezone
+
+        viewer = {
+            "user_id": 42,
+            "lang": "ru",
+            "is_lifetime_vip": False,
+            "vip_until": datetime.now(timezone.utc) + timedelta(days=1),
+        }
+        target = {"user_id": 84, "lang": "ru"}
+        fake_pool = FakePool()
+        state = AsyncMock()
+        state.get_data.return_value = {"current_target_id": 84}
+        message = SimpleNamespace(
+            from_user=SimpleNamespace(id=42),
+            text=None,
+            audio=SimpleNamespace(file_id="audio-file-id"),
+            voice=None,
+            video_note=None,
+            answer=AsyncMock(),
+        )
+
+        with (
+            patch("handlers.user.db.get_user", new_callable=AsyncMock, side_effect=[viewer, target]),
+            patch("handlers.user.db.pool", fake_pool),
+            patch("handlers.user.db.mark_like_seen", new_callable=AsyncMock),
+            patch("handlers.user.handle_mutual_or_notify", new_callable=AsyncMock),
+            patch("handlers.user.show_next_feed_card", new_callable=AsyncMock),
+        ):
+            await feed_superlike_send(message, state)
+
+        self.assertIn("audio_file_id", fake_pool.execute_query)
+        self.assertEqual(fake_pool.execute_params[-1], "audio-file-id")
+        message.answer.assert_awaited_once()
+
     async def test_matchmaking_queries_current_user_columns(self):
         previous_pool = db.pool
         fake_pool = FakePool()
@@ -298,6 +386,7 @@ class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fake_pool.params, (42,))
         self.assertIn("lv.viewed_at <= NOW() - INTERVAL '3 hours'", fake_pool.query)
         self.assertIn("lv.is_seen_by_target = FALSE", fake_pool.query)
+        self.assertIn("lv.audio_file_id", fake_pool.query)
 
     async def test_web_app_factory_is_used_and_health_route_exists(self):
         previous_host, previous_port = config.HOST, config.PORT
