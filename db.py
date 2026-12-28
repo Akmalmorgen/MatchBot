@@ -219,6 +219,10 @@ def is_vip_record(user: Optional[asyncpg.Record]) -> bool:
     return False
 
 
+def is_user_banned(user: Optional[asyncpg.Record]) -> bool:
+    return bool(user and user["is_banned"])
+
+
 is_user_vip = is_vip_record
 is_vip = is_vip_record
 
