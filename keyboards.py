@@ -1,4 +1,4 @@
-from typing import Optional, List, Any
+from typing import List, Any
 from aiogram.types import (
     ReplyKeyboardMarkup,
     KeyboardButton,
@@ -7,6 +7,7 @@ from aiogram.types import (
     WebAppInfo,
 )
 import config
+import db
 from locales import t, LANG_NAMES, COUNTRY_LABELS
 
 
@@ -187,14 +188,24 @@ def profile_kb(lang: str = "ru", is_vip: bool = False) -> ReplyKeyboardMarkup:
                 KeyboardButton(text=t(lang, "btn_edit_target_gender")),
             ],
             [
+                KeyboardButton(text=t(lang, "btn_reverify")),
                 KeyboardButton(text=t(lang, "btn_toggle_pause")),
-                KeyboardButton(text=t(lang, "btn_vip_country")),
             ],
             [
+                KeyboardButton(text=t(lang, "btn_vip_country")),
                 KeyboardButton(text=t(lang, "btn_stop_feed")),
             ],
         ],
         resize_keyboard=True,
+    )
+
+
+def verify_draft_inline(lang: str, request_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=t(lang, "verify_btn_submit"), callback_data=f"verify_submit:{request_id}")],
+            [InlineKeyboardButton(text=t(lang, "verify_btn_retake"), callback_data=f"verify_retake:{request_id}")],
+        ]
     )
 
 
@@ -234,15 +245,15 @@ def vip_menu_kb(lang: str = "ru", *args: Any, **kwargs: Any) -> ReplyKeyboardMar
 
 
 def stars_pay_inline(lang: str = "ru", amount: int = 0, *args: Any, **kwargs: Any) -> InlineKeyboardMarkup:
-    label = f"⭐ Оплатить {amount} Stars" if amount else "⭐ Оплатить Stars"
+    label = t(lang, "btn_pay_stars", amount=amount) if amount else t(lang, "btn_pay_stars_short")
     return InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text=label, pay=True)]]
     )
 
 
 def refunds_kb(*args: Any, **kwargs: Any) -> InlineKeyboardMarkup:
-    lang = "ru"
-    rows: List[Any] = []
+    lang = kwargs.get("lang", "ru")
+    rows: List[Any] = list(kwargs.get("rows", []))
     for a in args:
         if isinstance(a, str):
             lang = a
@@ -250,17 +261,28 @@ def refunds_kb(*args: Any, **kwargs: Any) -> InlineKeyboardMarkup:
             rows = list(a)
     buttons = []
     for r in rows:
-        pid = r["id"] if isinstance(r, dict) or hasattr(r, "__getitem__") else r
-        tariff = r.get("tariff", "") if hasattr(r, "get") else (r["tariff"] if "tariff" in r else "")
-        amount = r.get("amount", "") if hasattr(r, "get") else (r["amount"] if "amount" in r else "")
+        pid = db.rec_get(r, "id", r)
+        tariff = db.rec_get(r, "tariff", "")
+        amount = db.rec_get(r, "amount", "")
         txt = f"{t(lang, 'refund_btn')} #{pid} ({tariff} — {amount}⭐)" if tariff else f"{t(lang, 'refund_btn')} #{pid}"
         buttons.append([InlineKeyboardButton(text=txt, callback_data=f"refund:{pid}")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
+def admin_refund_inline(payment_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ Вернуть Stars", callback_data=f"adm_refund_ok:{payment_id}"),
+                InlineKeyboardButton(text="❌ Отклонить", callback_data=f"adm_refund_no:{payment_id}"),
+            ]
+        ]
+    )
+
+
 def contact_admin_inline(lang: str = "ru") -> InlineKeyboardMarkup:
     if config.ADMIN_USERNAME:
-        url = f"https://t.me/{config.ADMIN_USERNAME}"
+        url = f"https://t.me/{config.ADMIN_USERNAME.lstrip('@')}"
     else:
         url = f"tg://user?id={config.ADMIN_ID}"
     return InlineKeyboardMarkup(
@@ -289,16 +311,18 @@ def dm_url_inline(*args: Any, **kwargs: Any) -> InlineKeyboardMarkup:
         elif isinstance(a, str):
             if a.startswith(("http://", "https://", "tg://")):
                 url = a
-            elif a in ("ru", "uz", "kz", "kg", "tm", "az") and len(args) >= 2:
+            elif a in ("ru", "uz", "kz", "kg", "tm", "az"):
                 lang = a
-            else:
+            elif " " not in a and not any(ch in a for ch in ("👑", "💬", "✉️")):
                 username = a
 
     if not url:
         if username:
             url = f"https://t.me/{username.lstrip('@')}"
-        else:
+        elif user_id:
             url = f"tg://user?id={user_id}"
+        else:
+            url = f"tg://user?id={config.ADMIN_ID}"
 
     return InlineKeyboardMarkup(
         inline_keyboard=[[InlineKeyboardButton(text=t(lang, "btn_write_dm"), url=url)]]
@@ -340,8 +364,8 @@ def mod_panel_kb() -> ReplyKeyboardMarkup:
 def verify_action_kb() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text="✅ Пропустить", style="success"), KeyboardButton(text="🔨 Бан", style="danger")],
-            [KeyboardButton(text="⬅️ Назад")],
+            [KeyboardButton(text="✅ Одобрить", style="success"), KeyboardButton(text="❌ Отклонить")],
+            [KeyboardButton(text="🔨 Бан", style="danger"), KeyboardButton(text="⬅️ Назад")],
         ],
         resize_keyboard=True,
     )

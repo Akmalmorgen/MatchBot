@@ -228,15 +228,18 @@ class RuntimeWiringTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch("handlers.user.db.get_user", new_callable=AsyncMock, return_value=user),
+            patch("handlers.user.db.cancel_user_verifications", new_callable=AsyncMock) as cancel_ver,
             patch("handlers.user.db.update_user", new_callable=AsyncMock) as update_user,
         ):
             await edit_profile_gender(message, state)
 
+        cancel_ver.assert_awaited_once_with(42, reset_verified=True)
         update_user.assert_awaited_once_with(
             42,
             gender="F",
             is_verified=False,
-            verify_pending=True,
+            verify_pending=False,
+            verify_status="none",
             verify_video_id=None,
         )
         state.set_state.assert_awaited_once_with(EditProfileFSM.verify_video)

@@ -9,26 +9,30 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BotCommand, MenuButtonCommands
+from aiogram.types import MenuButtonDefault
 
 import config
 import db
 import web_server
 from middlewares import UserSyncAndGuardMiddleware
 from locales import t
+from notifications import safe_send_message
 from handlers import user, vip_payments, admin_mod
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+logger = logging.getLogger(__name__)
 
 
 async def setup_bot_menu(bot: Bot) -> None:
-    await bot.set_my_commands([
-        BotCommand(command="start", description="🔄 Перезапустить / Главное меню"),
-    ])
-    await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
+    """Убирает слеш-команды из меню пользователя: вся навигация идёт через кнопки."""
+    try:
+        await bot.delete_my_commands()
+        await bot.set_chat_menu_button(menu_button=MenuButtonDefault())
+    except Exception as e:
+        logger.warning("Failed to reset bot menu button: %s", e)
 
 
 async def start_web_app(bot: Bot) -> Optional[web.AppRunner]:
@@ -49,7 +53,7 @@ async def start_web_app(bot: Bot) -> Optional[web.AppRunner]:
         app = web.Application()
 
         async def health(_request: web.Request) -> web.Response:
-            return web.Response(text="OK")
+            return web.Response(text="OK", status=200)
 
         async def webapp_page(_request: web.Request) -> web.StreamResponse:
             index_path = os.path.join(os.path.dirname(__file__), "webapp", "index.html")
@@ -66,15 +70,25 @@ async def start_web_app(bot: Bot) -> Optional[web.AppRunner]:
     await runner.setup()
     site = web.TCPSite(runner, config.HOST, config.PORT)
     await site.start()
-    logging.info("Web server started on %s:%s", config.HOST, config.PORT)
+    logger.info("Web server started on %s:%s", config.HOST, config.PORT)
     return runner
 
 
 async def _send_nudge(bot: Bot, user_id: int, lang: str) -> None:
-    try:
-        await bot.send_message(user_id, t(lang, "nudge_msg"))
-    except Exception as e:
-        logging.warning("Failed to send reminder to user %s: %s", user_id, e)
+    ok, err = await safe_send_message(
+        bot,
+        user_id,
+        t(lang, "nudge_msg"),
+        context="nudge_loop",
+    )
+    if not ok:
+        if err == "forbidden":
+            # Пользователь заблокировал бота — снимаем с показа, чтобы не спамить API каждый час
+            await db.update_user(
+                user_id,
+                is_active=False,
+                last_nudge_at=datetime.now(timezone.utc),
+            )
         return
     await db.update_user(user_id, last_nudge_at=datetime.now(timezone.utc))
 
@@ -105,13 +119,38 @@ async def nudge_loop(bot: Bot) -> None:
             for r in rows:
                 await _send_nudge(bot, r["user_id"], r["lang"])
                 await asyncio.sleep(0.05)
+        except asyncio.CancelledError:
+            raise
         except Exception as e:
-            logging.warning("Nudge loop error: %s", e)
+            logger.warning("Nudge loop error: %s", e)
+
+
+async def vip_expiry_loop(bot: Bot) -> None:
+    """Фоновая проверка окончания VIP: сбрасывает VIP-фильтр страны и один раз уведомляет пользователя."""
+    while True:
+        await asyncio.sleep(config.VIP_EXPIRY_INTERVAL_SEC)
+        try:
+            if not db.pool:
+                continue
+            rows = await db.get_expired_vips_to_notify(limit=100)
+            for r in rows:
+                lang = r["lang"] or "ru"
+                ok, err = await safe_send_message(
+                    bot,
+                    r["user_id"],
+                    t(lang, "vip_expired_notify"),
+                    context="vip_expiry_loop",
+                )
+                if ok or err == "forbidden":
+                    await db.mark_vip_expiry_notified(r["user_id"])
+                await asyncio.sleep(0.05)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            logger.warning("VIP expiry loop error: %s", e)
 
 
 async def main() -> None:
-    await db.init_db()
-
     bot = Bot(
         token=config.BOT_TOKEN,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
@@ -122,23 +161,32 @@ async def main() -> None:
     dp.message.middleware(guard)
     dp.callback_query.middleware(guard)
 
-    # Порядок важен: user.router последний, так как в нём общий обработчик онбординга
+    # Порядок важен: user.router последний, так как в нём общий обработчик онбординга/меню
     dp.include_routers(
         admin_mod.router,
         vip_payments.router,
         user.router,
     )
 
-    await setup_bot_menu(bot)
+    # Сначала поднимаем web-сервер для health-чека Render, чтобы медленные сетевые вызовы не срывали деплой
     web_runner = await start_web_app(bot)
-    nudge_task = asyncio.create_task(nudge_loop(bot))
+    nudge_task: Optional[asyncio.Task] = None
+    vip_task: Optional[asyncio.Task] = None
 
     try:
+        await db.init_db()
+        await setup_bot_menu(bot)
+        nudge_task = asyncio.create_task(nudge_loop(bot))
+        vip_task = asyncio.create_task(vip_expiry_loop(bot))
         await bot.delete_webhook(drop_pending_updates=False)
-        logging.info("Bot polling started")
+        logger.info("Bot polling started")
         await dp.start_polling(bot)
     finally:
-        nudge_task.cancel()
+        tasks = [task for task in (nudge_task, vip_task) if task is not None]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
         if web_runner:
             await web_runner.cleanup()
         await db.close_db()

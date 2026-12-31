@@ -24,10 +24,16 @@ ANTI_RAID_COUNT: int = int(os.getenv("ANTI_RAID_COUNT", "20") or 20)
 ANTI_RAID_MAX: int = int(os.getenv("ANTI_RAID_MAX", "20") or 20)
 ANTI_RAID_DURATION_SEC: int = int(os.getenv("ANTI_RAID_DURATION_SEC", "300") or 300)
 
-# Фоновые напоминания
+# Фоновые задачи
 REMINDER_HOURS: int = int(os.getenv("REMINDER_HOURS", "24") or 24)
 NUDGE_HOURS: int = int(os.getenv("NUDGE_HOURS", "48") or 48)
 NUDGE_INTERVAL_SEC: int = int(os.getenv("NUDGE_INTERVAL_SEC", "3600") or 3600)
+VIP_EXPIRY_INTERVAL_SEC: int = int(os.getenv("VIP_EXPIRY_INTERVAL_SEC", "900") or 900)
+
+# Рефералы и возвраты Telegram Stars
+REFERRAL_REWARD_STEP: int = int(os.getenv("REFERRAL_REWARD_STEP", "10") or 10)
+REFERRAL_REWARD_DAYS: int = int(os.getenv("REFERRAL_REWARD_DAYS", "7") or 7)
+REFUND_WINDOW_HOURS: int = int(os.getenv("REFUND_WINDOW_HOURS", "48") or 48)
 
 VIP_TARIFFS = {
     "week": {"days": 7, "amount": 60, "lifetime": False},

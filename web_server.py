@@ -1,6 +1,8 @@
 import hashlib
+import html
 import hmac
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 import time
@@ -15,6 +17,9 @@ import config
 import db
 from locales import t, translate_text, country_label
 from keyboards import dm_url_inline
+from notifications import safe_send_message, notify_new_report
+
+logger = logging.getLogger(__name__)
 
 
 def verify_telegram_init_data(init_data: str) -> Optional[Dict[str, Any]]:
@@ -63,10 +68,25 @@ def create_web_app(bot: Bot) -> web.Application:
     app = web.Application()
     webapp_html = Path(__file__).parent / "webapp" / "index.html"
 
-    async def health(request: web.Request) -> web.Response:
+    async def on_startup(application: web.Application) -> None:
+        application["http_session"] = aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=15)
+        )
+
+    async def on_cleanup(application: web.Application) -> None:
+        session: Optional[aiohttp.ClientSession] = application.get("http_session")
+        if session and not session.closed:
+            await session.close()
+
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
+
+    async def health(_request: web.Request) -> web.Response:
         return web.Response(text="OK", status=200)
 
-    async def serve_webapp(request: web.Request) -> web.Response:
+    async def serve_webapp(_request: web.Request) -> web.Response:
+        if not webapp_html.exists():
+            return web.Response(text="WebApp not found", status=404)
         return web.Response(text=webapp_html.read_text(encoding="utf-8"), content_type="text/html")
 
     async def api_likes(request: web.Request) -> web.Response:
@@ -77,31 +97,33 @@ def create_web_app(bot: Bot) -> web.Application:
         user = await db.get_user(int(tg_user["id"]))
         if not user or not db.is_user_vip(user):
             return web.json_response({"ok": False, "error": "VIP required"}, status=403)
-        v_lang = user.get("lang") or "ru"
+        v_lang = db.rec_get(user, "lang") or "ru"
         rows = await db.get_incoming_likes(user["user_id"])
         items = []
         for r in rows:
-            t_lang = r.get("lang") or "ru"
-            bio = await translate_text(r.get("bio") or "", t_lang, v_lang)
-            city = await translate_text(r.get("city") or "", t_lang, v_lang) if r.get("city") else ""
-            c_txt = country_label(r.get("country_code") or "RU", v_lang)
-            loc = f"{c_txt}, {city}" if city else c_txt
-            msg_txt = await translate_text(r.get("message_text") or "", t_lang, v_lang) if r.get("message_text") else ""
-            is_vip = db.is_vip_record(r)
+            t_lang = db.rec_get(r, "lang") or "ru"
+            bio = await translate_text(db.rec_get(r, "bio") or "", t_lang, v_lang)
+            raw_city = db.rec_get(r, "city") or ""
+            city = await translate_text(raw_city, t_lang, v_lang) if raw_city else ""
+            c_code = db.rec_get(r, "country_code")
+            c_txt = country_label(c_code, v_lang) if c_code else ""
+            loc = ", ".join(p for p in (c_txt, city) if p)
+            raw_msg = db.rec_get(r, "message_text") or ""
+            msg_txt = await translate_text(raw_msg, t_lang, v_lang) if raw_msg else ""
             items.append({
                 "user_id": r["user_id"],
-                "name": r.get("name") or "User",
-                "age": r.get("age") or "?",
-                "gender": r.get("gender") or "male",
-                "is_verified": bool(r.get("is_verified")),
-                "is_vip": is_vip,
+                "name": db.rec_get(r, "name") or t(v_lang, "unnamed_user"),
+                "age": db.rec_get(r, "age") or "?",
+                "gender": db.rec_get(r, "gender") or "M",
+                "is_verified": bool(db.rec_get(r, "is_verified")),
+                "is_vip": db.is_vip_record(r),
                 "location": loc,
-                "online_status": _online_text(r.get("last_active_at"), v_lang),
+                "online_status": _online_text(db.rec_get(r, "last_active_at"), v_lang),
                 "bio": bio,
                 "message_text": msg_txt,
-                "media_type": r.get("media_type"),
-                "media_file_id": r.get("media_file_id"),
-                "photo_file_id": r.get("photo_file_id"),
+                "media_type": db.rec_get(r, "media_type"),
+                "media_file_id": db.rec_get(r, "media_file_id"),
+                "photo_file_id": db.rec_get(r, "photo_file_id"),
             })
         return web.json_response({"ok": True, "lang": v_lang, "items": items})
 
@@ -149,26 +171,28 @@ def create_web_app(bot: Bot) -> web.Application:
             is_match = await db.record_interaction(me["user_id"], other_id, "like")
             other = await db.get_user(other_id)
             if other and is_match:
-                if other.get("username"):
-                    try:
-                        await bot.send_message(
-                            me["user_id"],
-                            t(me.get("lang") or "ru", "match_msg", name=other.get("name"), age=other.get("age")),
-                            reply_markup=dm_url_inline(t(me.get("lang") or "ru", "btn_write_dm"), other["username"]),
-                        )
-                    except Exception:
-                        pass
-                if me.get("username"):
-                    try:
-                        await bot.send_message(
-                            other_id,
-                            t(other.get("lang") or "ru", "match_msg", name=me.get("name"), age=me.get("age")),
-                            reply_markup=dm_url_inline(t(other.get("lang") or "ru", "btn_write_dm"), me["username"]),
-                        )
-                    except Exception:
-                        pass
+                me_lang = db.rec_get(me, "lang") or "ru"
+                other_lang = db.rec_get(other, "lang") or "ru"
+                me_name = html.escape(db.rec_get(me, "name") or t(other_lang, "unnamed_user"))
+                other_name = html.escape(db.rec_get(other, "name") or t(me_lang, "unnamed_user"))
+                await safe_send_message(
+                    bot,
+                    me["user_id"],
+                    t(me_lang, "match_msg", name=other_name, age=db.rec_get(other, "age") or "?"),
+                    reply_markup=dm_url_inline(lang=me_lang, username=db.rec_get(other, "username"), user_id=other_id),
+                    context="webapp_match_me",
+                )
+                await safe_send_message(
+                    bot,
+                    other_id,
+                    t(other_lang, "match_msg", name=me_name, age=db.rec_get(me, "age") or "?"),
+                    reply_markup=dm_url_inline(lang=other_lang, username=db.rec_get(me, "username"), user_id=me["user_id"]),
+                    context="webapp_match_other",
+                )
         elif action == "report":
-            await db.add_report(me["user_id"], other_id, "Жалоба из Mini App")
+            rep = await db.add_report(me["user_id"], other_id, "Жалоба из Mini App")
+            if rep and rep["should_notify"]:
+                await notify_new_report(bot, rep["id"], me["user_id"], other_id, "Жалоба из Mini App")
 
         return web.json_response({"ok": True, "is_match": is_match})
 
@@ -206,16 +230,26 @@ def create_web_app(bot: Bot) -> web.Application:
         try:
             tg_file = await bot.get_file(file_id)
             file_url = f"https://api.telegram.org/file/bot{config.BOT_TOKEN}/{tg_file.file_path}"
-            async with aiohttp.ClientSession() as session:
-                async with session.get(file_url) as resp:
-                    if resp.status != 200:
-                        return web.Response(status=404)
-                    ctype = resp.headers.get("Content-Type", "application/octet-stream")
-                    body = await resp.read()
-                    return web.Response(body=body, content_type=ctype, headers={"Cache-Control": "private, no-store"})
-        except Exception:
+            session: Optional[aiohttp.ClientSession] = app.get("http_session")
+            if session is None or session.closed:
+                async with aiohttp.ClientSession() as tmp_session:
+                    async with tmp_session.get(file_url) as resp:
+                        if resp.status != 200:
+                            return web.Response(status=404)
+                        ctype = resp.headers.get("Content-Type", "application/octet-stream")
+                        body = await resp.read()
+                        return web.Response(body=body, content_type=ctype, headers={"Cache-Control": "private, no-store"})
+            async with session.get(file_url) as resp:
+                if resp.status != 200:
+                    return web.Response(status=404)
+                ctype = resp.headers.get("Content-Type", "application/octet-stream")
+                body = await resp.read()
+                return web.Response(body=body, content_type=ctype, headers={"Cache-Control": "private, no-store"})
+        except Exception as e:
+            logger.warning("Failed to proxy media %s: %s", file_id, e)
             return web.Response(status=404)
 
+    app.router.add_get("/", health)
     app.router.add_get("/health", health)
     app.router.add_get("/webapp", serve_webapp)
     app.router.add_get("/api/likes", api_likes)

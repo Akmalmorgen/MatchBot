@@ -10,16 +10,17 @@ import config
 import db
 from locales import t, match_btn
 from keyboards import check_username_kb, human_check_kb
+from notifications import safe_send_message
 
 _start_timestamps: deque = deque()
 _raid_alert_sent_at: float = 0.0
 _human_verified_cache: set = set()
 
 
-def format_ban_remaining(user: Dict[str, Any], lang: str) -> str:
-    if user.get("is_perm_banned"):
+def format_ban_remaining(user: Any, lang: str) -> str:
+    if db.rec_get(user, "is_perm_banned"):
         return t(lang, "perm_banned")
-    until = user.get("banned_until")
+    until = db.rec_get(user, "banned_until")
     if not until:
         return t(lang, "perm_banned")
     if until.tzinfo is None:
@@ -53,7 +54,7 @@ class UserSyncAndGuardMiddleware(BaseMiddleware):
         user_id = from_user.id
         username = from_user.username
 
-        # Anti-raid shield for bursts of /start
+        # Анти-рейд защита от массовых запусков бота
         if isinstance(event, Message) and event.text and event.text.startswith("/start"):
             global _raid_alert_sent_at
             now_ts = time.monotonic()
@@ -68,39 +69,41 @@ class UserSyncAndGuardMiddleware(BaseMiddleware):
                 bot = data.get("bot")
                 if bot and config.ADMIN_ID and now_ts - _raid_alert_sent_at > 120:
                     _raid_alert_sent_at = now_ts
-                    try:
-                        await bot.send_message(
-                            config.ADMIN_ID,
-                            f"🛡 Anti-Raid: зафиксировано {len(_start_timestamps)} новых /start за {config.ANTI_RAID_WINDOW_SEC}с!",
-                        )
-                    except Exception:
-                        pass
+                    await safe_send_message(
+                        bot,
+                        config.ADMIN_ID,
+                        f"🛡 Anti-Raid: зафиксировано {len(_start_timestamps)} новых запусков бота за {config.ANTI_RAID_WINDOW_SEC}с!",
+                        context="anti_raid_alert",
+                    )
                 await event.answer(t("ru", "anti_raid_prompt"), reply_markup=human_check_kb("ru"))
                 return
 
-        # Allow human verification button press before DB insert
+        # Разрешаем нажатие кнопки «Я человек» до записи в БД
         if isinstance(event, Message) and match_btn(event.text or "", "btn_im_human"):
             _human_verified_cache.add(user_id)
 
         user = await db.sync_username_and_activity(user_id, username)
         if user:
             data["db_user"] = user
-            lang = user.get("lang") or "ru"
+            lang = db.rec_get(user, "lang") or "ru"
 
-            # Ban guard (skip for ADMIN_ID)
+            # Проверка активной блокировки (учитывает истечение banned_until)
             if user_id != config.ADMIN_ID and db.is_user_banned(user):
+                until_str = format_ban_remaining(user, lang)
+                reason = db.rec_get(user, "ban_reason") or "—"
                 if isinstance(event, Message):
-                    until_str = format_ban_remaining(user, lang)
-                    reason = user.get("ban_reason") or "—"
                     await event.answer(t(lang, "banned_msg", until=until_str, reason=reason))
                 elif isinstance(event, CallbackQuery):
-                    await event.answer(t(lang, "banned_msg", until=format_ban_remaining(user, lang), reason=user.get("ban_reason") or "—"), show_alert=True)
+                    await event.answer(t(lang, "banned_msg", until=until_str, reason=reason), show_alert=True)
                 return
 
-            # Username guard when completed user removes @username and tries to use feed
-            if isinstance(event, Message) and user.get("reg_step") == "completed" and not username:
-                txt = event.text or ""
-                if any(k in txt for k in ("1.", "❤️", "💌", "👎", "3.")):
+            # Проверка @username только при нажатии кнопок ленты / симпатий (без ложных срабатываний на ввод текста)
+            if isinstance(event, Message) and db.rec_get(user, "reg_step") == "completed" and not username:
+                txt = (event.text or "").strip()
+                if any(
+                    match_btn(txt, key)
+                    for key in ("btn_m1", "btn_m3", "btn_like", "btn_superlike", "btn_dislike")
+                ):
                     await event.answer(t(lang, "username_missing"), reply_markup=check_username_kb(lang))
                     return
 

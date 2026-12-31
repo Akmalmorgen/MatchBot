@@ -1,13 +1,16 @@
 import logging
 from datetime import datetime, timezone
+from typing import Any
 from aiogram import Router, F, Bot
+from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, LabeledPrice, PreCheckoutQuery
 
 import config
 import db
 from locales import t, match_btn
-from keyboards import vip_menu_kb, refunds_kb, dm_url_inline, stars_pay_inline
+from keyboards import vip_menu_kb, refunds_kb, stars_pay_inline
 
+logger = logging.getLogger(__name__)
 router = Router()
 
 TARIFF_BTN_MAP = {
@@ -19,26 +22,71 @@ TARIFF_BTN_MAP = {
 }
 
 
-def vip_status_text(user: dict) -> str:
-    if user.get("is_lifetime_vip"):
-        return "🟣 Навсегда"
-    until = user.get("vip_until")
+def vip_status_text(user: Any, lang: str = "ru") -> str:
+    if db.rec_get(user, "is_lifetime_vip"):
+        return t(lang, "vip_status_lifetime")
+    until = db.rec_get(user, "vip_until")
     if until:
         if until.tzinfo is None:
             until = until.replace(tzinfo=timezone.utc)
-        if until > datetime.now(timezone.utc):
-            return f"VIP до {until.strftime('%d.%m.%Y %H:%M UTC')}"
-    return "Free"
+        if until.astimezone(timezone.utc) > datetime.now(timezone.utc):
+            date_str = until.astimezone(timezone.utc).strftime("%d.%m.%Y %H:%M UTC")
+            return t(lang, "vip_status_active", date=date_str)
+    return t(lang, "vip_status_inactive")
 
 
-@router.message(F.text.func(lambda txt: match_btn(txt, "btn_m4") or (txt or "").strip() == "4"))
-async def open_vip_menu(message: Message) -> None:
+def _parse_vip_tariff(payload: str):
+    if not payload or not payload.startswith("vip:"):
+        return None, None
+    parts = payload.split(":")
+    tariff_key = parts[1] if len(parts) > 1 else ""
+    tariff = config.VIP_TARIFFS.get(tariff_key)
+    return (tariff_key, tariff) if tariff else (None, None)
+
+
+async def show_user_refunds(message: Message, user: Any) -> None:
+    lang = db.rec_get(user, "lang") or "ru"
+    payments = await db.get_user_payments(user["user_id"])
+    if not payments:
+        await message.answer(t(lang, "refund_empty"), reply_markup=vip_menu_kb(lang))
+        return
+    now = datetime.now(timezone.utc)
+    refundable = []
+    lines = [t(lang, "refund_list_title")]
+    st_map = {
+        "paid": t(lang, "refund_status_paid"),
+        "pending_refund": t(lang, "refund_status_pending"),
+        "refund_requested": t(lang, "refund_status_pending"),
+        "refund_processing": t(lang, "refund_status_processing"),
+        "refunded": t(lang, "refund_status_refunded"),
+        "rejected_refund": t(lang, "refund_status_rejected"),
+    }
+    for p in payments:
+        dl = db.rec_get(p, "refund_deadline")
+        if dl and dl.tzinfo is None:
+            dl = dl.replace(tzinfo=timezone.utc)
+        rem_h = max(0, int((dl - now).total_seconds() // 3600)) if dl else 0
+        status_key = db.rec_get(p, "status") or "paid"
+        status_lbl = st_map.get(status_key, status_key)
+        lines.append(
+            f"#{p['id']} | {p['tariff']} | {p['amount']} ⭐ | {status_lbl} | {t(lang, 'refund_window_hours', hours=rem_h)}"
+        )
+        if status_key == "paid" and dl and dl > now:
+            refundable.append(p)
+    markup = refunds_kb(lang, refundable) if refundable else vip_menu_kb(lang)
+    await message.answer("\n".join(lines), reply_markup=markup)
+
+
+@router.message(F.text.func(lambda txt: match_btn(txt, "btn_m4") or (txt or "").strip() == "2"))
+async def open_vip_menu(message: Message, state: FSMContext) -> None:
     user = await db.get_user(message.from_user.id)
     if not user:
         return
-    lang = user.get("lang") or "ru"
+    lang = db.rec_get(user, "lang") or "ru"
+    from handlers.user import VipMenuFSM
+    await state.set_state(VipMenuFSM.menu)
     await message.answer(
-        t(lang, "vip_menu_title", status=vip_status_text(user)),
+        t(lang, "vip_menu_title", status=vip_status_text(user, lang)),
         reply_markup=vip_menu_kb(lang),
     )
 
@@ -48,11 +96,12 @@ async def show_referral_link(message: Message, bot: Bot) -> None:
     user = await db.get_user(message.from_user.id)
     if not user:
         return
-    lang = user.get("lang") or "ru"
+    lang = db.rec_get(user, "lang") or "ru"
     me = await bot.get_me()
-    link = f"https://t.me/{me.username}?start={user.get('ref_code')}"
+    ref_code = await db.ensure_ref_code(user["user_id"])
+    link = f"https://t.me/{me.username}?start={ref_code}"
     await message.answer(
-        t(lang, "ref_info", link=link, count=user.get("referrals_count") or 0),
+        t(lang, "ref_info", link=link, count=db.rec_get(user, "referrals_count") or 0),
         reply_markup=vip_menu_kb(lang),
     )
 
@@ -62,7 +111,7 @@ async def send_vip_invoice(message: Message, bot: Bot) -> None:
     user = await db.get_user(message.from_user.id)
     if not user:
         return
-    lang = user.get("lang") or "ru"
+    lang = db.rec_get(user, "lang") or "ru"
     txt = message.text or ""
     tariff_key = None
     for btn_key, tk in TARIFF_BTN_MAP.items():
@@ -88,19 +137,37 @@ async def send_vip_invoice(message: Message, bot: Bot) -> None:
 
 @router.pre_checkout_query()
 async def process_pre_checkout(query: PreCheckoutQuery) -> None:
+    tariff_key, tariff = _parse_vip_tariff(query.invoice_payload or "")
+    if not tariff:
+        logger.warning("Rejected pre_checkout with invalid payload=%r from %s", query.invoice_payload, query.from_user.id)
+        return await query.answer(ok=False, error_message="Некорректный тариф.")
+    if query.currency != "XTR" or query.total_amount != tariff["amount"]:
+        logger.warning(
+            "Rejected pre_checkout mismatch user=%s tariff=%s currency=%s amount=%s expected=%s",
+            query.from_user.id, tariff_key, query.currency, query.total_amount, tariff["amount"],
+        )
+        return await query.answer(ok=False, error_message="Неверная сумма оплаты.")
+    user = await db.get_user(query.from_user.id)
+    if not user or db.is_user_banned(user):
+        return await query.answer(ok=False, error_message="Аккаунт недоступен для оплаты.")
     await query.answer(ok=True)
 
 
 @router.message(F.successful_payment)
 async def process_successful_payment(message: Message) -> None:
     sp = message.successful_payment
-    payload = sp.invoice_payload or ""
-    if not payload.startswith("vip:"):
-        return
-    parts = payload.split(":")
-    tariff_key = parts[1] if len(parts) > 1 else ""
-    tariff = config.VIP_TARIFFS.get(tariff_key)
+    tariff_key, tariff = _parse_vip_tariff(sp.invoice_payload or "")
     if not tariff:
+        logger.warning("Ignored successful_payment with unknown payload=%r", sp.invoice_payload)
+        return
+    if hasattr(sp, "currency") and sp.currency and sp.currency != "XTR":
+        logger.warning("Ignored successful_payment with non-XTR currency=%r", sp.currency)
+        return
+    if sp.total_amount != tariff["amount"]:
+        logger.warning(
+            "Amount mismatch on successful_payment user=%s tariff=%s got=%s expected=%s",
+            message.from_user.id, tariff_key, sp.total_amount, tariff["amount"],
+        )
         return
     user = await db.apply_vip_payment(
         user_id=message.from_user.id,
@@ -112,7 +179,7 @@ async def process_successful_payment(message: Message) -> None:
     )
     if not user:
         raise RuntimeError("The paying user no longer exists")
-    lang = (user or {}).get("lang") or "ru"
+    lang = db.rec_get(user, "lang") or "ru"
     await message.answer(t(lang, "vip_granted"), reply_markup=vip_menu_kb(lang))
 
 
@@ -121,57 +188,4 @@ async def show_refunds_menu(message: Message) -> None:
     user = await db.get_user(message.from_user.id)
     if not user:
         return
-    lang = user.get("lang") or "ru"
-    payments = await db.get_user_payments(user["user_id"])
-    if not payments:
-        await message.answer(t(lang, "refund_empty"), reply_markup=vip_menu_kb(lang))
-        return
-    now = datetime.now(timezone.utc)
-    refundable = []
-    lines = ["<b>Ваши платежи Stars:</b>"]
-    for p in payments:
-        dl = p["refund_deadline"]
-        if dl.tzinfo is None:
-            dl = dl.replace(tzinfo=timezone.utc)
-        rem_h = max(0, int((dl - now).total_seconds() // 3600))
-        st_map = {"paid": "🟢 Оплачено", "pending_refund": "🟡 Ожидание возврата", "refunded": "🔴 Возвращено"}
-        lines.append(f"#{p['id']} | {p['tariff']} | {p['amount']} ⭐ | {st_map.get(p['status'], p['status'])} | окно: {rem_h}ч")
-        if p["status"] == "paid" and dl > now:
-            refundable.append(p)
-    await message.answer("\n".join(lines), reply_markup=refunds_kb(lang, refundable))
-
-
-@router.message(F.text.func(lambda txt: match_btn(txt, "refund_btn")))
-async def request_refund(message: Message, bot: Bot) -> None:
-    user = await db.get_user(message.from_user.id)
-    if not user:
-        return
-    lang = user.get("lang") or "ru"
-    payments = await db.get_user_payments(user["user_id"])
-    now = datetime.now(timezone.utc)
-    eligible = None
-    for p in payments:
-        dl = p["refund_deadline"]
-        if dl.tzinfo is None:
-            dl = dl.replace(tzinfo=timezone.utc)
-        if p["status"] == "paid" and dl > now:
-            eligible = p
-            break
-    if not eligible:
-        await message.answer(t(lang, "refund_empty"), reply_markup=vip_menu_kb(lang))
-        return
-    requested = await db.request_payment_refund(user["user_id"], eligible["id"])
-    if not requested:
-        await message.answer(t(lang, "refund_not_eligible"), reply_markup=vip_menu_kb(lang))
-        return
-    if config.ADMIN_ID:
-        try:
-            await bot.send_message(
-                config.ADMIN_ID,
-                f"💸 Запрос возврата Stars!\nПлатёж #{requested['id']} | User ID: <code>{user['user_id']}</code> | {requested['amount']} ⭐",
-                parse_mode="HTML",
-            )
-        except Exception as e:
-            logging.getLogger(__name__).warning("Failed to notify admin about refund request #%s: %s", requested["id"], e)
-    kb = dm_url_inline(t(lang, "btn_contact_admin"), config.ADMIN_USERNAME) if config.ADMIN_USERNAME else None
-    await message.answer(t(lang, "refund_requested"), reply_markup=kb)
+    await show_user_refunds(message, user)

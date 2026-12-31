@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
     verify_video_id TEXT,
     is_verified BOOLEAN NOT NULL DEFAULT FALSE,
     verify_pending BOOLEAN NOT NULL DEFAULT FALSE,
+    verify_status TEXT NOT NULL DEFAULT 'none',
     bio TEXT DEFAULT '',
     interests TEXT DEFAULT '',
     country_code TEXT,
@@ -29,9 +30,12 @@ CREATE TABLE IF NOT EXISTS users (
     reports_count INT NOT NULL DEFAULT 0,
     ref_code TEXT UNIQUE,
     referred_by BIGINT,
+    referral_counted BOOLEAN NOT NULL DEFAULT FALSE,
     referrals_count INT NOT NULL DEFAULT 0,
+    referral_rewards_given INT NOT NULL DEFAULT 0,
     vip_until TIMESTAMPTZ,
     is_lifetime_vip BOOLEAN NOT NULL DEFAULT FALSE,
+    vip_expiry_notified_at TIMESTAMPTZ,
     vip_filter_country TEXT,
     vip_filter_city TEXT,
     daily_views INT NOT NULL DEFAULT 0,
@@ -40,6 +44,21 @@ CREATE TABLE IF NOT EXISTS users (
     reminder_sent BOOLEAN NOT NULL DEFAULT FALSE,
     last_nudge_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS verification_requests (
+    id BIGSERIAL PRIMARY KEY,
+    user_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    video_note_file_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft'
+        CHECK (status IN ('draft', 'pending', 'approved', 'rejected', 'superseded')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    submitted_at TIMESTAMPTZ,
+    reviewed_by BIGINT,
+    reviewed_at TIMESTAMPTZ,
+    review_note TEXT,
+    staff_notified_at TIMESTAMPTZ
 );
 
 CREATE TABLE IF NOT EXISTS translations_cache (
@@ -70,6 +89,7 @@ CREATE TABLE IF NOT EXISTS reports (
     reported_id BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
     reason TEXT,
     status TEXT NOT NULL DEFAULT 'pending',
+    staff_notified_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE(reporter_id, reported_id)
 );
@@ -82,12 +102,17 @@ CREATE TABLE IF NOT EXISTS payments (
     days INT NOT NULL,
     amount INT NOT NULL,
     status TEXT NOT NULL DEFAULT 'paid',
+    staff_notified_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     refund_deadline TIMESTAMPTZ NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_active_search
     ON users(is_active, is_banned, age, gender, lang, country_code);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ver_req_active_pending
+    ON verification_requests(user_id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_ver_req_queue
+    ON verification_requests(status, submitted_at ASC, id ASC);
 CREATE INDEX IF NOT EXISTS idx_lv_target_action
     ON likes_views(target_id, action, viewed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_payments_user

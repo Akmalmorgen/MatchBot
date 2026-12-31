@@ -5,14 +5,14 @@ import db
 
 async def find_next_candidate(viewer: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     viewer_id = viewer["user_id"]
-    viewer_age = viewer["age"] or 18
+    viewer_age = db.rec_get(viewer, "age") or 18
     min_age, max_age = (12, 17) if viewer_age <= 17 else (18, 35)
-    viewer_gender = str(viewer["gender"] or "M").strip().upper()
+    viewer_gender = str(db.rec_get(viewer, "gender") or "M").strip().upper()
     if viewer_gender in ("MALE", "M", "BOY", "MAN"):
         viewer_gender = "M"
     elif viewer_gender in ("FEMALE", "F", "GIRL", "WOMAN"):
         viewer_gender = "F"
-    target_gender = str(viewer.get("target_gender") or "ALL").strip().upper()
+    target_gender = str(db.rec_get(viewer, "target_gender") or "ALL").strip().upper()
     if target_gender in ("MALE", "M", "BOY", "MAN"):
         target_gender = "M"
     elif target_gender in ("FEMALE", "F", "GIRL", "WOMAN"):
@@ -37,20 +37,22 @@ async def find_next_candidate(viewer: Dict[str, Any]) -> Optional[Dict[str, Any]
         params.append(target_gender)
         conditions.append(f"u.gender = ${len(params)}")
 
-    if vip and viewer["vip_filter_country"] and viewer["vip_filter_country"] != "ALL":
-        params.append(viewer["vip_filter_country"])
+    vip_filter_country = db.rec_get(viewer, "vip_filter_country")
+    country_code = db.rec_get(viewer, "country_code")
+    if vip and vip_filter_country and vip_filter_country != "ALL":
+        params.append(vip_filter_country)
         conditions.append(f"u.country_code = ${len(params)}")
-    elif not vip and viewer["country_code"]:
-        params.append(viewer["country_code"])
+    elif not vip and country_code:
+        params.append(country_code)
         conditions.append(f"(u.country_code = ${len(params)} OR u.country_code IS NULL)")
 
-    city = viewer["city"] or ""
+    city = db.rec_get(viewer, "city") or ""
     params.append(city)
     city_index = len(params)
 
     geo_order = ""
-    latitude = viewer.get("geo_lat")
-    longitude = viewer.get("geo_lon")
+    latitude = db.rec_get(viewer, "geo_lat")
+    longitude = db.rec_get(viewer, "geo_lon")
     if latitude is not None and longitude is not None:
         params.extend([latitude, longitude])
         latitude_index, longitude_index = len(params) - 1, len(params)
